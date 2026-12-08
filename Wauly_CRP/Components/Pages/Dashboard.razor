@@ -1,0 +1,755 @@
+﻿@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin,Team Member")]
+@page "/dashboard"
+
+@using Dapper
+@using Wauly_CRP.Data
+@using Wauly_CRP.Models
+@using Wauly_CRP.Services
+
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+
+@inject DbConnectionFactory DbConnectionFactory
+@inject FieldReportService FieldReportService
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject BuildDownloadService BuildDownloadService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Dashboard</PageTitle>
+
+<h3>Dashboard</h3>
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger">
+        @errorMessage
+    </div>
+}
+
+@if (isLoading)
+{
+    <p>
+        <span class="spinner-border spinner-border-sm me-2"
+              role="status"
+              aria-hidden="true"></span>
+        Loading builds...
+    </p>
+}
+else if (builds.Count == 0)
+{
+    <div class="dashboard-empty-state">
+
+        <div class="empty-state-illustration">
+
+            <!-- Windows -->
+            <div class="empty-platform-logo empty-windows">
+                <i class="bi bi-windows"></i>
+            </div>
+
+            <!-- LG webOS -->
+            <div class="empty-platform-logo empty-webos">
+                <img src="images/LG_WebOS.png"
+                     alt="LG webOS" />
+            </div>
+
+            <!-- TV Illustration -->
+            <div class="empty-tv">
+                <div class="tv-frame">
+                    <div class="tv-screen">
+                        <div class="tv-sun"></div>
+                        <div class="tv-mountain tv-mountain-back"></div>
+                        <div class="tv-mountain tv-mountain-front"></div>
+                    </div>
+                </div>
+
+                <div class="tv-bottom">
+                    <div class="tv-stand"></div>
+                </div>
+            </div>
+
+            <!-- Samsung Tizen -->
+            <div class="empty-platform-logo empty-tizen">
+                <img src="images/tizen-logo.png"
+                     alt="Samsung Tizen" />
+            </div>
+
+            <!-- Android -->
+            <div class="empty-platform-logo empty-android">
+                <i class="bi bi-android"></i>
+            </div>
+
+        </div>
+
+        <div class="empty-state-message">
+            <h5>No builds uploaded yet!</h5>
+
+            <AuthorizeView Roles="TechTeam">
+                <Authorized>
+                    <NavLink href="upload-build"
+                             class="empty-state-link">
+                        Start uploading now
+                    </NavLink>
+                </Authorized>
+            </AuthorizeView>
+        </div>
+
+    </div>
+}
+else
+{
+    <!-- Latest Builds Section -->
+    <div class="latest-builds-section mb-4">
+        <div class="latest-builds-header">
+            <h5 class="mb-0">
+                <i class="bi bi-download me-2"></i>
+                Download Latest Build
+            </h5>
+        </div>
+
+        <div class="latest-builds-grid">
+            @foreach (var platform in latestBuilds)
+            {
+                <div class="latest-build-card @platform.CssClass">
+
+                    <div class="latest-build-icon">
+                        @if (platform.PlatformName == "LG webOS")
+                        {
+                            <img src="images/LG_WebOS.png"
+                                 alt="LG webOS"
+                                 class="platform-logo lg-webos-logo" />
+                        }
+                        else if (platform.PlatformName == "Samsung Tizen")
+                        {
+                            <img src="images/tizen-logo.png"
+                                 alt="Samsung Tizen"
+                                 class="platform-logo samsung-tizen-logo" />
+                        }
+                        else
+                        {
+                            <i class="@platform.Icon"></i>
+                        }
+                    </div>
+
+                    <div class="latest-build-platform">
+                        @platform.PlatformName
+                    </div>
+
+                    <div class="latest-build-version">
+                        Latest Version: @platform.Version
+                    </div>
+
+                    <div class="latest-build-version">
+                        Uploaded on: @platform.UploadedAt.ToString("dd-MM-yyyy HH:mm tt")
+                    </div>
+
+                    <div class="row align-items-center">
+                        @*  <div class="col-10 latest-build-version">
+                <a href="/download-build/@platform.Id"
+                class="latest-build-download-btn @platform.ButtonClass">
+                <i class="bi bi-download me-1"></i>
+                Download (@platform.FileExtension)
+                </a>
+                </div> *@
+                        <div class="col-10 latest-build-version">
+                            <a href="/download-build/@platform.Id"
+                               class="latest-build-download-btn @platform.ButtonClass">
+                                <i class="bi bi-download me-1"></i>
+                                Download (@platform.FileExtension)
+                            </a>
+                        </div>
+                        <div class="col-2 text-end">
+                            <a href="/download-release-notes/@platform.Id"
+                               class="btn btn-sm btn-outline-primary"
+                               title="Download Release Notes"
+                               aria-label="Download Release Notes" style="margin-top:-9px;">
+                                <i class="bi bi-file-earmark-arrow-down"></i>
+                            </a>
+                        </div>
+                    </div>
+
+
+
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="build-history-section">
+
+        <!-- Header -->
+        @*   <div class="build-history-header mb-3">
+    <h5 class="mb-0">Build History</h5>
+    </div> *@
+
+        <div class="build-history-header mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <h5 class="mb-0">Build History</h5>
+
+            <div class="platform-search">
+                <div class="input-group">
+                    <span class="input-group-text">
+                        <i class="bi bi-search"></i>
+                    </span>
+                    <input type="text"
+                           class="form-control"
+                           placeholder="Search by platform..."
+                           @bind="PlatformSearchText"
+                           @bind:event="oninput"
+                           @bind:after="ResetPage" />
+                </div>
+            </div>
+        </div>
+        <!-- Table -->
+        <div class="build-history-scroll">
+
+            <table class="table table-striped table-bordered align-middle">
+
+                <thead class="latest-builds-header">
+                    <tr>
+                        <th>Platform</th>
+                        <th>Version</th>
+                        <th>Release Type</th>
+                        <th>Status</th>
+                        <th>Release Notes</th>
+                        <th>Uploaded On</th>
+                        <th>Field Reports</th>
+                        <th>Download</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    @if (FilteredBuilds.Count > 0)
+                    {
+                        @foreach (var build in FilteredBuilds
+                       .Skip((CurrentPage - 1) * PageSize)
+                       .Take(PageSize))
+                        {
+                            <tr>
+
+                                <td>@build.PlatformName</td>
+
+                                <td>@build.Version</td>
+
+                                <td>
+                                    @if (build.ReleaseType == "Stable")
+                                    {
+                                        <span class="badge bg-success">
+                                            Stable
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-warning text-dark">
+                                            Beta
+                                        </span>
+                                    }
+                                </td>
+
+                                <td>
+                                    @build.Status
+                                </td>
+
+                                <!-- Release Notes -->
+                                <td class="text-center">
+                                    @if (!string.IsNullOrWhiteSpace(build.ReleaseNotes))
+                                    {
+                                        <a href="/download-release-notes/@build.Id"
+                                           class="btn btn-sm btn-outline-primary"
+                                           title="Download Release Notes"
+                                           aria-label="Download Release Notes">
+
+                                            <i class="bi bi-file-earmark-arrow-down"></i>
+
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">-</span>
+                                    }
+                                </td>
+
+                                <!-- Uploaded At -->
+                                <td>
+                                    @build.UploadedAt.ToString("dd-MM-yyyy HH:mm tt")
+                                </td>
+
+                                <!-- Field Reports -->
+                                <td class="text-center">
+
+                                    @{
+                                        var reportCount =
+                                        fieldReportCounts.TryGetValue(
+                                        build.Id,
+                                        out var count)
+                                        ? count
+                                        : 0;
+                                    }
+
+                                    <a class="btn btn-outline-info btn-sm"
+                                       href="/field-reports/@build.Id">
+
+                                        <i class="bi bi-clipboard-data me-1"></i>
+                                        Field Reports (@reportCount)
+
+                                    </a>
+
+                                    <AuthorizeView Policy="OperationTeamOnly">
+                                        <Authorized>
+
+                                            <a class="btn btn-outline-success btn-sm ms-1"
+                                               href="/field-report/new/@build.Id"
+                                               title="Submit Field Report">
+
+                                                <i class="bi bi-plus-circle me-1"></i>
+                                                Add New
+
+                                            </a>
+
+                                        </Authorized>
+                                    </AuthorizeView>
+
+                                </td>
+
+                                <!-- Download -->
+                                @* <td class="text-center">
+                    <a class="btn btn-primary btn-sm"
+                    href="/download-build/@build.Id">
+                    <i class="bi bi-download me-1"></i>
+                    Download
+                    </a>
+                    </td> *@
+
+                                <td class="text-center">
+                                    <a class="btn btn-primary btn-sm"
+                                       href="/download-build/@build.Id">
+                                        <i class="bi bi-download me-1"></i>
+                                        Download
+                                    </a>
+                                </td>
+
+                            </tr>
+                        }
+                    }
+                    else
+                    {
+                        <tr>
+                            <td colspan="8" class="text-center text-muted py-4">
+                                <i class="bi bi-inbox me-2"></i>
+                                No builds found for the selected platform.
+                            </td>
+                        </tr>
+                    }
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <!-- Pagination -->
+        @if (FilteredBuilds.Count > 0)
+        {
+            <div class="build-pagination">
+
+                <!-- Records Information -->
+                <div class="pagination-info">
+                    Showing
+                    <strong>@((CurrentPage - 1) * PageSize + 1)</strong>
+                    to
+                    <strong>@Math.Min(CurrentPage * PageSize, FilteredBuilds.Count)</strong>
+                    of
+                    <strong>@FilteredBuilds.Count</strong>
+                    records
+                </div>
+
+                <!-- Page Size -->
+                <div class="pagination-size">
+
+                    <span>Rows per page:</span>
+
+                    <select class="form-select form-select-sm"
+                            style="width: 75px;"
+                            @bind="PageSize"
+                            @bind:after="ResetPage">
+
+                        <option value="10">10</option>
+                        <option value="25">25</option>
+                        <option value="50">50</option>
+
+                    </select>
+
+                </div>
+
+                <!-- Page Navigation -->
+                <nav aria-label="Build history pagination">
+
+                    <ul class="pagination mb-0">
+
+                        <!-- Previous -->
+                        <li class="page-item @(CurrentPage == 1 ? "disabled" : "")">
+
+                            <button type="button"
+                                    class="page-link"
+                                    disabled="@(CurrentPage == 1)"
+                                    @onclick="PreviousPage">
+
+                                <i class="bi bi-chevron-left"></i>
+                                Previous
+
+                            </button>
+
+                        </li>
+
+                        <!-- Page Numbers -->
+                        @for (int i = 1; i <= TotalPages; i++)
+                        {
+                            var pageNumber = i;
+
+                            <li class="page-item @(CurrentPage == pageNumber ? "active" : "")">
+
+                                <button type="button"
+                                        class="page-link"
+                                        @onclick="() => GoToPage(pageNumber)">
+
+                                    @pageNumber
+
+                                </button>
+
+                            </li>
+                        }
+
+                        <!-- Next -->
+                        <li class="page-item @(CurrentPage == TotalPages ? "disabled" : "")">
+
+                            <button type="button"
+                                    class="page-link"
+                                    disabled="@(CurrentPage == TotalPages)"
+                                    @onclick="NextPage">
+
+                                Next
+                                <i class="bi bi-chevron-right"></i>
+
+                            </button>
+
+                        </li>
+
+                    </ul>
+
+                </nav>
+
+            </div>
+        }
+
+    </div>
+
+}
+
+@code {
+    private List<DashboardItem> builds = new();
+
+    private List<LatestBuildItem> latestBuilds = new();
+
+    private Dictionary<int, int> fieldReportCounts = new();
+
+    private bool isLoading = true;
+    private string errorMessage = "";
+
+    private int CurrentPage = 1;
+
+    private int PageSize = 10;
+
+    private string PlatformSearchText = "";
+
+    private List<DashboardItem> FilteredBuilds =>
+        string.IsNullOrWhiteSpace(PlatformSearchText)
+            ? builds
+            : builds
+                .Where(x => !string.IsNullOrWhiteSpace(x.PlatformName) &&
+                            x.PlatformName.Contains(
+                                PlatformSearchText.Trim(),
+                                StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+    // Calculate total pages
+    private int TotalPages =>
+    (int)Math.Ceiling((double)FilteredBuilds.Count / PageSize);
+
+    // Previous page
+    private void PreviousPage()
+    {
+        if (CurrentPage > 1)
+        {
+            CurrentPage--;
+        }
+    }
+
+    // Next page
+    private void NextPage()
+    {
+        if (CurrentPage < TotalPages)
+        {
+            CurrentPage++;
+        }
+    }
+
+    // Navigate to selected page
+    private void GoToPage(int page)
+    {
+        if (page >= 1 && page <= TotalPages)
+        {
+            CurrentPage = page;
+        }
+    }
+
+    // Reset when page size changes
+    private void ResetPage()
+    {
+        CurrentPage = 1;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadBuilds();
+    }
+
+    private async Task LoadBuilds()
+    {
+        isLoading = true;
+        errorMessage = "";
+
+        try
+        {
+            await using var connection =
+                await DbConnectionFactory.CreateConnectionAsync();
+
+            var sql = @"
+    SELECT
+        rb.id AS Id,
+        p.name AS PlatformName,
+        rb.version AS Version,
+        rb.file_name AS FileName,
+        rb.file_path AS FilePath,
+        rb.release_notes AS ReleaseNotes,
+        rb.release_type AS ReleaseType,
+        rb.status AS Status,
+        rb.uploaded_at AS UploadedAt
+    FROM release_builds rb
+    INNER JOIN platforms p
+        ON p.id = rb.platform_id
+    ORDER BY rb.uploaded_at DESC";
+
+            builds = (await connection.QueryAsync<DashboardItem>(sql))
+                .ToList();
+
+            // Load Field Report counts for all builds in a single query
+            if (builds.Count > 0)
+            {
+                fieldReportCounts =
+                    await FieldReportService.GetReportCountsAsync(
+                        builds.Select(build => build.Id));
+            }
+
+            LoadLatestBuilds();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void LoadLatestBuilds()
+    {
+        latestBuilds = builds
+            .GroupBy(x => x.PlatformName)
+            .Select(group => group
+                .OrderByDescending(x => x.UploadedAt)
+                .First())
+            .Select(build => CreateLatestBuildItem(build))
+            .OrderBy(x => GetPlatformOrder(x.PlatformName))
+            .ToList();
+    }
+
+    private LatestBuildItem CreateLatestBuildItem(DashboardItem build)
+    {
+        var platform = build.PlatformName.Trim().ToLowerInvariant();
+
+        return platform switch
+        {
+            "android" => new LatestBuildItem
+                {
+                    Id = build.Id,
+                    PlatformName = "Android",
+                    Version = build.Version,
+                    FileExtension = ".apk",
+                    Icon = "bi bi-android",
+                    CssClass = "android",
+                    ButtonClass = "android-button",
+                    UploadedAt = build.UploadedAt,
+                    ReleaseNotes = build.ReleaseNotes
+                },
+
+            "lg webos" => new LatestBuildItem
+                {
+                    Id = build.Id,
+                    PlatformName = "LG webOS",
+                    Version = build.Version,
+                    FileExtension = ".ipk",
+                    Icon = "bi bi-lg",
+                    CssClass = "webos",
+                    ButtonClass = "webos-button",
+                    UploadedAt = build.UploadedAt,
+                    ReleaseNotes = build.ReleaseNotes
+                },
+
+            "samsung tizen" => new LatestBuildItem
+                {
+                    Id = build.Id,
+                    PlatformName = "Samsung Tizen",
+                    Version = build.Version,
+                    FileExtension = ".wgt",
+                    Icon = "bi bi-tv",
+                    CssClass = "tizen",
+                    ButtonClass = "tizen-button",
+                    UploadedAt = build.UploadedAt,
+                    ReleaseNotes = build.ReleaseNotes
+                },
+
+            "windows" => new LatestBuildItem
+                {
+                    Id = build.Id,
+                    PlatformName = "Windows",
+                    Version = build.Version,
+                    FileExtension = ".exe",
+                    Icon = "bi bi-windows",
+                    CssClass = "windows",
+                    ButtonClass = "windows-button",
+                    UploadedAt = build.UploadedAt,
+                    ReleaseNotes = build.ReleaseNotes
+                },
+
+            _ => new LatestBuildItem
+                {
+                    Id = build.Id,
+                    PlatformName = build.PlatformName,
+                    Version = build.Version,
+                    FileExtension = Path.GetExtension(build.FileName),
+                    Icon = "bi bi-box",
+                    CssClass = "default",
+                    ButtonClass = "default-button",
+                    UploadedAt = build.UploadedAt,
+                    ReleaseNotes = build.ReleaseNotes
+                }
+        };
+    }
+
+    private static int GetPlatformOrder(string platformName)
+    {
+        return platformName switch
+        {
+            "Android" => 1,
+            "LG webOS" => 2,
+            "Samsung Tizen" => 3,
+            "Windows" => 4,
+            _ => 99
+        };
+    }
+
+    private class LatestBuildItem
+    {
+        public int Id { get; set; }
+
+        public string PlatformName { get; set; } = "";
+
+        public string Version { get; set; } = "";
+
+        public string FileExtension { get; set; } = "";
+
+        public string Icon { get; set; } = "";
+
+        public string CssClass { get; set; } = "";
+
+        public string ButtonClass { get; set; } = "";
+
+        public DateTime UploadedAt { get; set; }
+
+        public string? ReleaseNotes { get; set; }
+    }
+
+    private class DashboardItem
+    {
+        public int Id { get; set; }
+
+        public string PlatformName { get; set; } = "";
+
+        public string Version { get; set; } = "";
+
+        public string FileName { get; set; } = "";
+
+        public string FilePath { get; set; } = "";
+
+        public string? ReleaseNotes { get; set; }
+
+        public string ReleaseType { get; set; } = "";
+
+        public string Status { get; set; } = "";
+
+        public DateTime UploadedAt { get; set; }
+    }
+
+    private async Task HandleLatestDownloadAsync(LatestBuildItem item)
+    {
+        await RecordDownloadAsync(
+            buildId: item.Id,
+            buildVersion: item.Version,
+            platformName: item.PlatformName);
+
+        NavigationManager.NavigateTo($"/download-build/{item.Id}", forceLoad: true);
+    }
+
+    private async Task HandleHistoryDownloadAsync(DashboardItem build)
+    {
+        await RecordDownloadAsync(
+            buildId: build.Id,
+            buildVersion: build.Version,
+            platformName: build.PlatformName);
+
+        NavigationManager.NavigateTo($"/download-build/{build.Id}", forceLoad: true);
+    }
+
+    private async Task RecordDownloadAsync(int buildId, string buildVersion, string platformName)
+    {
+        try
+        {
+            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var user = authState.User;
+
+            var userName = user.Identity?.Name
+                ?? user.FindFirst(ClaimTypes.Name)?.Value
+                ?? user.FindFirst("name")?.Value
+                ?? "Unknown User";
+
+            var userRole = user.FindFirst(ClaimTypes.Role)?.Value
+                ?? user.FindFirst("role")?.Value
+                ?? string.Empty;
+
+            await BuildDownloadService.LogDownloadAsync(new BuildDownloadHistory
+                {
+                    DownloadedBy = userName,
+                    UserRole = userRole,
+                    BuildId = buildId,
+                    BuildVersion = buildVersion,
+                    PlatformName = platformName,
+                    DownloadedAt = DateTime.UtcNow
+                });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Error recording build download: " + ex.Message);
+        }
+    }
+}

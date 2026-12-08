@@ -1,0 +1,819 @@
+﻿@page "/users"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin")]
+
+@using Dapper
+@using Wauly_CRP.Data
+@using Microsoft.AspNetCore.Components
+@using Wauly_CRP.Services
+
+@inject DbConnectionFactory DbConnectionFactory
+@inject InvitationEmailService InvitationEmailService
+@inject InvitationTokenService InvitationTokenService
+<PageTitle>User Management</PageTitle>
+
+<div class="roles-page">
+
+    <div class="roles-header">
+        <div>
+            <div class="breadcrumb">
+                Members & Roles <span>/</span> User management
+            </div>
+
+            <h3>User management</h3>
+            <p>Manage users, teams and role assignments</p>
+        </div>
+
+        <button class="btn-add-role" @onclick="OpenAddDrawer">
+            <span>+</span> Add new user
+        </button>
+    </div>
+
+    <!-- Search -->
+    <div class="users-search">
+        <input type="text"
+               class="form-control"
+               placeholder="Search by name or email..."
+               @bind="SearchText"
+               @bind:event="oninput" />
+    </div>
+
+    <!-- Users Table -->
+    <div class="users-table-container">
+
+        <table class="users-table">
+            <thead>
+                <tr>
+                    <th>User</th>
+                    <th>Team</th>
+                    <th>Role</th>
+                    <th>Account Status</th>
+                    <th>Invitation Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                @foreach (var user in FilteredUsers)
+                {
+                    <tr @key="user.Id">
+                        <td>
+                            <div class="user-name">@user.FullName</div>
+                            <div class="user-email">@user.Email</div>
+                        </td>
+
+                        <td>@user.Team</td>
+
+                        <td>
+                            <span class="user-role">@user.RoleName</span>
+                        </td>
+
+                        <td>
+                            <span class="user-status @(user.IsActive ? "active" : "inactive")">
+                                @(user.IsActive ? "Active" : "Inactive")
+                            </span>
+                        </td>
+
+                        <td>
+                            <span class="invitation-status @GetInvitationClass(user.InvitationStatus)">
+                                @user.InvitationStatus
+                            </span>
+                        </td>
+
+                        <td>
+                            <button class="action-btn"
+                                    title="Edit user"
+                                    @onclick="() => OpenEditDrawer(user)">
+                                ✎
+                            </button>
+                        </td>
+                    </tr>
+                }
+
+                @if (FilteredUsers.Count == 0)
+                {
+                    <tr>
+                        <td colspan="6" class="empty-users">
+                            No users found.
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+    </div>
+
+</div>
+
+
+<!-- Drawer Backdrop -->
+<div class="drawer-backdrop @(IsDrawerOpen ? "show" : "")"
+     @onclick="CloseDrawer">
+</div>
+
+
+<!-- Right Side Drawer -->
+<div class="role-drawer @(IsDrawerOpen ? "open" : "")">
+
+    <div class="drawer-header">
+        <div>
+            <h4>@DrawerTitle</h4>
+            <p>Manage user details and role assignment</p>
+        </div>
+
+        <button class="drawer-close" @onclick="CloseDrawer">
+            ×
+        </button>
+    </div>
+
+
+    <div class="drawer-body">
+
+        @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+        {
+            <div class="alert alert-danger">
+                @ErrorMessage
+            </div>
+        }
+
+        <div class="form-group">
+            <label>Full Name <span>*</span></label>
+
+            <input type="text"
+                   class="form-control"
+                   placeholder="Enter full name"
+                   @bind="SelectedUser.FullName" />
+
+            @if (ShowValidation &&
+                 string.IsNullOrWhiteSpace(SelectedUser.FullName))
+            {
+                <small class="validation-error">
+                    Full name is required.
+                </small>
+            }
+        </div>
+
+
+        <div class="form-group">
+            <label>Email Address <span>*</span></label>
+
+            <input type="email"
+                   class="form-control"
+                   placeholder="Enter email address"
+                   @bind="SelectedUser.Email" />
+
+            @if (ShowValidation &&
+                 !IsValidEmail(SelectedUser.Email))
+            {
+                <small class="validation-error">
+                    Enter a valid email address.
+                </small>
+            }
+        </div>
+
+
+        <div class="form-group">
+            <label>Team <span>*</span></label>
+
+            <select class="form-control"
+                    @bind="SelectedUser.Team">
+
+                <option value="">Select Team</option>
+                <option value="TechTeam">TechTeam</option>
+                <option value="OperationTeam">OperationTeam</option>
+
+            </select>
+
+            @if (ShowValidation &&
+                 string.IsNullOrWhiteSpace(SelectedUser.Team))
+            {
+                <small class="validation-error">
+                    Please select a team.
+                </small>
+            }
+        </div>
+
+
+        <div class="form-group">
+            <label>Role <span>*</span></label>
+
+            <select class="form-control"
+                    @bind="SelectedUser.RoleId">
+
+                <option value="0">Select Role</option>
+
+                @foreach (var role in RoleList)
+                {
+                    <option value="@role.RoleId">
+                        @role.RoleName
+                    </option>
+                }
+
+            </select>
+
+            @if (ShowValidation && SelectedUser.RoleId <= 0)
+            {
+                <small class="validation-error">
+                    Please select a role.
+                </small>
+            }
+        </div>
+
+        <div class="form-group">
+            <label>Menu Access</label>
+
+            @foreach (var menu in AvailableMenus)
+            {
+                <div class="form-check mb-2">
+                    <input type="checkbox"
+                           class="form-check-input"
+                           id="menu_@menu.MenuId"
+                           checked="@SelectedMenuIds.Contains(menu.MenuId)"
+                           @onchange="(e) => ToggleMenu(menu.MenuId, e)" />
+
+                    <label class="form-check-label"
+                           for="menu_@menu.MenuId">
+                        @menu.MenuName
+                    </label>
+                </div>
+            }
+        </div>
+
+        @if (!IsNewUser)
+        {
+            <div class="form-group">
+                <label>Account Status</label>
+
+                <div class="status-toggle">
+                    <label class="switch">
+                        <input type="checkbox"
+                               @bind="SelectedUser.IsActive" />
+                        <span class="slider"></span>
+                    </label>
+
+                    <span>
+                        @(SelectedUser.IsActive ? "Active" : "Inactive")
+                    </span>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>Invitation Status</label>
+
+                <input type="text"
+                       class="form-control"
+                       value="@SelectedUser.InvitationStatus"
+                       readonly />
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-info">
+                The new user will be created with Pending invitation
+                status. They will set their password after receiving
+                an invitation email.
+            </div>
+        }
+
+    </div>
+
+
+    <div class="drawer-footer">
+
+        <button class="btn-cancel"
+                @onclick="CloseDrawer">
+            Cancel
+        </button>
+
+        <button class="btn-save"
+                @onclick="SaveUser"
+                disabled="@IsSaving">
+
+            @(IsSaving ? "Saving..." : "Save User")
+
+        </button>
+
+    </div>
+
+</div>
+
+
+@code {
+
+    private List<UserDetails> UserList = new();
+    private List<RoleOption> RoleList = new();
+
+    private UserDetails SelectedUser = new();
+
+    private bool IsDrawerOpen;
+    private bool IsSaving;
+    private bool ShowValidation;
+    private bool IsNewUser;
+
+    private string DrawerTitle = "Add New User";
+    private string SearchText = string.Empty;
+    private string ErrorMessage = string.Empty;
+    private HashSet<int> SelectedMenuIds = new();
+
+
+    private List<UserDetails> FilteredUsers =>
+        UserList
+            .Where(u =>
+                string.IsNullOrWhiteSpace(SearchText) ||
+                u.FullName.Contains(
+                    SearchText.Trim(),
+                    StringComparison.OrdinalIgnoreCase) ||
+                u.Email.Contains(
+                    SearchText.Trim(),
+                    StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRoles();
+        await LoadUsers();
+    }
+
+
+    // Load Roles
+    private async Task LoadRoles()
+    {
+        try
+        {
+            await using var connection =
+                await DbConnectionFactory.CreateConnectionAsync();
+
+            const string sql = @"
+                SELECT
+                    roleid AS ""RoleId"",
+                    rolename AS ""RoleName""
+                FROM roles
+                WHERE isactive = TRUE
+                ORDER BY rolename;
+                ";
+
+            var result =
+                await connection.QueryAsync<RoleOption>(sql);
+
+            RoleList = result.ToList();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Unable to load roles: " + ex.Message;
+        }
+    }
+
+
+    // Load Users
+    private async Task LoadUsers()
+    {
+        try
+        {
+            await using var connection =
+                await DbConnectionFactory.CreateConnectionAsync();
+
+            const string sql = @"
+                SELECT
+                    u.id AS ""Id"",
+                    u.full_name AS ""FullName"",
+                    u.email AS ""Email"",
+                    u.team AS ""Team"",
+                    u.role_id AS ""RoleId"",
+                    COALESCE(r.rolename, 'Not Assigned') AS ""RoleName"",
+                    u.is_active AS ""IsActive"",
+                    COALESCE(u.invitation_status, 'Pending')
+                        AS ""InvitationStatus"",
+                    u.created_at AS ""CreatedAt""
+                FROM users u
+                LEFT JOIN roles r ON r.roleid = u.role_id
+                ORDER BY u.id DESC;
+                ";
+
+            var result =
+                await connection.QueryAsync<UserDetails>(sql);
+
+            UserList = result.ToList();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Unable to load users: " + ex.Message;
+        }
+    }
+
+
+    // Open Add Drawer
+    private async Task OpenAddDrawer()
+    {
+        SelectedUser = new UserDetails
+            {
+                IsActive = false,
+                InvitationStatus = "Pending"
+            };
+
+        IsNewUser = true;
+        DrawerTitle = "Add New User";
+
+        ShowValidation = false;
+        ErrorMessage = string.Empty;
+
+        // Clear previous menu selections
+        SelectedMenuIds.Clear();
+
+        // Load available menus from database
+        await LoadMenus();
+
+        IsDrawerOpen = true;
+    }
+
+
+    // Open Edit Drawer
+    private async Task OpenEditDrawer(UserDetails user)
+    {
+        SelectedUser = new UserDetails
+            {
+                Id = user.Id,
+                FullName = user.FullName,
+                Email = user.Email,
+                Team = user.Team,
+                RoleId = user.RoleId,
+                RoleName = user.RoleName,
+                IsActive = user.IsActive,
+                InvitationStatus = user.InvitationStatus,
+                CreatedAt = user.CreatedAt
+            };
+
+        IsNewUser = false;
+        DrawerTitle = "Edit User";
+
+        ShowValidation = false;
+        ErrorMessage = string.Empty;
+
+        // Clear previous selections
+        SelectedMenuIds.Clear();
+
+        // Load all available menus
+        await LoadMenus();
+
+        // Load menus assigned to this user
+        await LoadUserMenus(user.Id);
+
+        IsDrawerOpen = true;
+    }
+
+    private async Task LoadUserMenus(int userId)
+    {
+        await using var connection =
+            await DbConnectionFactory.CreateConnectionAsync();
+
+        const string sql = @"
+        SELECT menu_id
+        FROM user_menu_permissions
+        WHERE user_id = @UserId;
+    ";
+
+        var menuIds = await connection.QueryAsync<int>(
+            sql,
+            new { UserId = userId });
+
+        SelectedMenuIds = menuIds.ToHashSet();
+    }
+
+
+    // Close Drawer
+    private void CloseDrawer()
+    {
+        IsDrawerOpen = false;
+        ShowValidation = false;
+        ErrorMessage = string.Empty;
+    }
+
+
+    // Validate Email
+    private bool IsValidEmail(string email)
+    {
+        try
+        {
+            return !string.IsNullOrWhiteSpace(email) &&
+                   new System.Net.Mail.MailAddress(email).Address
+                       .Equals(email.Trim(),
+                           StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+
+    // Save User
+    private async Task SaveUser()
+    {
+        ShowValidation = true;
+        ErrorMessage = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(SelectedUser.FullName) ||
+            !IsValidEmail(SelectedUser.Email) ||
+            string.IsNullOrWhiteSpace(SelectedUser.Team) ||
+            SelectedUser.RoleId <= 0)
+        {
+            return;
+        }
+
+        if (SelectedUser.Team != "TechTeam" &&
+            SelectedUser.Team != "OperationTeam")
+        {
+            ErrorMessage = "Please select a valid team.";
+            return;
+        }
+
+        try
+        {
+            IsSaving = true;
+
+            await using var connection =
+                await DbConnectionFactory.CreateConnectionAsync();
+           
+
+            if (IsNewUser)
+            {
+                string invitationToken =
+                    InvitationTokenService.GenerateToken();
+
+                string tokenHash =
+                    InvitationTokenService.GetTokenHash(invitationToken);
+
+                DateTime expiryTime = DateTime.UtcNow.AddHours(24);
+
+                const string insertUserSql = @"
+                    INSERT INTO users
+                    (
+                        full_name,
+                        email,
+                        password_hash,
+                        team,
+                        role_id,
+                        is_active,
+                        invitation_status,
+                        invitation_token_hash,
+                        invitation_expires_at,
+                        invitation_accepted_at,
+                        created_at
+                    )
+                    VALUES
+                    (
+                        @FullName,
+                        @Email,
+                        NULL,
+                        @Team,
+                        @RoleId,
+                        FALSE,
+                        'Pending',
+                        @TokenHash,
+                        CURRENT_TIMESTAMP + INTERVAL '24 hours',
+                        NULL,
+                        CURRENT_TIMESTAMP
+                    )
+                    RETURNING id;
+                ";
+
+                int newUserId;
+
+                await using var transaction =
+                    await connection.BeginTransactionAsync();
+
+                try
+                {
+                    newUserId = await connection.ExecuteScalarAsync<int>(
+                        insertUserSql,
+                        new
+                        {
+                            FullName = SelectedUser.FullName.Trim(),
+                            Email = SelectedUser.Email.Trim(),
+                            SelectedUser.Team,
+                            SelectedUser.RoleId,
+                            TokenHash = tokenHash
+                            
+                        },
+                        transaction);
+
+                    const string insertMenuSql = @"
+                                                INSERT INTO user_menu_permissions
+                                                    (user_id, menu_id)
+                                                VALUES
+                                                    (@UserId, @MenuId)
+                                                ON CONFLICT (user_id, menu_id) DO NOTHING;
+                                            ";
+
+                    foreach (var menuId in SelectedMenuIds)
+                    {
+                        await connection.ExecuteAsync(
+                            insertMenuSql,
+                            new
+                            {
+                                UserId = newUserId,
+                                MenuId = menuId
+                            },
+                            transaction);
+                    }
+
+                    await transaction.CommitAsync();
+                }
+                catch
+                {
+                    await transaction.RollbackAsync();
+                    throw;
+                }
+
+                // Send invitation after successful database commit
+                try
+                {
+                    await InvitationEmailService.SendInvitationEmailAsync(
+                        SelectedUser.Email.Trim(),
+                        SelectedUser.FullName.Trim(),
+                        invitationToken);
+                }
+                catch (Exception emailEx)
+                {
+                    ErrorMessage =
+                        "User created successfully, but invitation email could not be sent. " +
+                        "Please retry sending the invitation. Details: " +
+                        emailEx.Message;
+
+                    await LoadUsers();
+                    return;
+                }
+            }
+            else
+            {
+                await using var transaction =
+                    await connection.BeginTransactionAsync();
+
+                try
+                {
+                    const string updateSql = @"
+                        UPDATE users
+                        SET
+                            full_name = @FullName,
+                            email = @Email,
+                            team = @Team,
+                            role_id = @RoleId,
+                            is_active = @IsActive
+                        WHERE id = @Id;
+                    ";
+
+                                await connection.ExecuteAsync(updateSql, new
+                                {
+                                    SelectedUser.Id,
+                                    FullName = SelectedUser.FullName.Trim(),
+                                    Email = SelectedUser.Email.Trim(),
+                                    Team = SelectedUser.Team,
+                                    SelectedUser.RoleId,
+                                    SelectedUser.IsActive
+                                }, transaction);
+
+                                // Remove previously assigned menus
+                                const string deleteMenuSql = @"
+                        DELETE FROM user_menu_permissions
+                        WHERE user_id = @UserId;
+                    ";
+
+                                await connection.ExecuteAsync(
+                                    deleteMenuSql,
+                                    new { UserId = SelectedUser.Id },
+                                    transaction);
+
+                                // Insert newly selected menus
+                                const string insertMenuSql = @"
+                        INSERT INTO user_menu_permissions
+                            (user_id, menu_id)
+                        VALUES
+                            (@UserId, @MenuId);
+                    ";
+
+                    foreach (var menuId in SelectedMenuIds)
+                    {
+                        await connection.ExecuteAsync(
+                            insertMenuSql,
+                            new
+                            {
+                                UserId = SelectedUser.Id,
+                                MenuId = menuId
+                            },
+                            transaction);
+                    }
+
+                    await transaction.CommitAsync();
+                }
+                catch
+                {
+                    await transaction.RollbackAsync();
+                    throw;
+                }
+            }
+
+            await LoadUsers();
+
+            CloseDrawer();
+        }
+        catch (Npgsql.PostgresException ex)
+            when (ex.SqlState == "23505")
+        {
+            ErrorMessage =
+                "This email address is already registered.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Error saving user: " + ex.Message;
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+
+    private string GetInvitationClass(string status)
+    {
+        return status?.ToLowerInvariant() switch
+        {
+            "accepted" => "accepted",
+            "pending" => "pending",
+            "expired" => "expired",
+            _ => "pending"
+        };
+    }
+
+
+    // Models used by this page
+    public class UserDetails
+    {
+        public int Id { get; set; }
+
+        public string FullName { get; set; } = string.Empty;
+
+        public string Email { get; set; } = string.Empty;
+
+        public string Team { get; set; } = string.Empty;
+
+        public int? RoleId { get; set; }
+
+        public string RoleName { get; set; } = string.Empty;
+
+        public bool IsActive { get; set; }
+
+        public string InvitationStatus { get; set; } = "Pending";
+
+        public DateTime CreatedAt { get; set; }
+    }
+
+
+    public class RoleOption
+    {
+        public int RoleId { get; set; }
+
+        public string RoleName { get; set; } = string.Empty;
+    }
+
+    private List<MenuItem> AvailableMenus = new();
+    
+
+    public class MenuItem
+    {
+        public int MenuId { get; set; }
+        public string MenuName { get; set; } = string.Empty;
+        public string MenuKey { get; set; } = string.Empty;
+        public string MenuUrl { get; set; } = string.Empty;
+        public string? Icon { get; set; }
+    }
+
+    private void ToggleMenu(int menuId, ChangeEventArgs e)
+    {
+        bool isChecked = e.Value is bool value && value;
+
+        if (isChecked)
+            SelectedMenuIds.Add(menuId);
+        else
+            SelectedMenuIds.Remove(menuId);
+    }
+
+    private async Task LoadMenus()
+{
+    await using var connection =
+        await DbConnectionFactory.CreateConnectionAsync();
+
+    const string sql = @"
+        SELECT
+            menu_id AS MenuId,
+            menu_name AS MenuName,
+            menu_key AS MenuKey,
+            menu_url AS MenuUrl,
+            icon AS Icon
+        FROM menus
+        WHERE is_active = TRUE
+        ORDER BY display_order;
+        ";
+
+    AvailableMenus = (await connection.QueryAsync<MenuItem>(sql)).ToList();
+}
+
+}

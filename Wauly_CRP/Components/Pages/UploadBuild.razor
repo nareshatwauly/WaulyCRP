@@ -1,0 +1,384 @@
+﻿@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin,Team Member")]
+@page "/upload-build"
+
+@using Dapper
+@using Microsoft.AspNetCore.Components.Forms
+@using Wauly_CRP.Data
+@using Wauly_CRP.Services
+
+@inject DbConnectionFactory DbConnectionFactory
+@inject ReleaseBuildService ReleaseBuildService
+
+<PageTitle>Upload Build</PageTitle>
+
+<div class="d-flex justify-content-center">
+    <div style="width: 100%; max-width: 700px;">
+        <h3 class="text-center">Upload New Build</h3>
+
+        <div class="card shadow-sm p-4">
+
+            @if (!string.IsNullOrEmpty(successMessage))
+            {
+                <div class="alert alert-success d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span>@successMessage</span>
+
+                    <NavLink href="dashboard" class="btn btn-sm btn-outline-success">
+                        <i class="bi bi-arrow-right-circle me-1"></i>
+                        Go to Dashboard
+                    </NavLink>
+                </div>
+            }
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-danger">
+                    @errorMessage
+                </div>
+            }
+
+            <div class="mb-3">
+                <label class="form-label">
+                    Target Platform <span class="text-danger">*</span>
+                </label>
+
+                <select class="form-select" @bind="platformId">
+                    <option value="0">Select Platform</option>
+
+                    @foreach (var item in platforms)
+                    {
+                        <option value="@item.Id">
+                            @item.Name (@item.FileExtension)
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">
+                    Build Version <span class="text-danger">*</span>
+                </label>
+
+                <input class="form-control"
+                       @bind="version"
+                       placeholder="Example: 1.0.9" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">
+                    Build File <span class="text-danger">*</span>
+                </label>
+
+                <InputFile @key="fileInputKey"
+                           class="form-control"
+                           OnChange="FileSelected" />
+
+                @if (selectedFile != null)
+                {
+                    <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                        <small class="text-muted">
+                            <strong>Selected:</strong> @selectedFile.Name
+                            (@FormatFileSize(selectedFile.Size))
+                        </small>
+
+                        <small class="text-muted">
+                            <strong>Maximum file size:</strong> 100 MB
+                        </small>
+                    </div>
+                }
+                else
+                {
+                    <small class="text-muted d-block mt-1">
+                        Maximum file size: 100 MB
+                    </small>
+                }
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">
+                    Release Notes <span class="text-danger">*</span>
+                </label>
+
+                <InputFile @key="releaseNotesInputKey"
+                           class="form-control"
+                           accept=".txt,.doc,.docx,.pdf"
+                           OnChange="ReleaseNotesFileSelected" />
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                    @if (selectedReleaseNotesFile != null)
+                    {
+                        <small class="text-muted">
+                            <strong>Selected:</strong> @selectedReleaseNotesFile.Name
+                            (@FormatFileSize(selectedReleaseNotesFile.Size))
+                        </small>
+                    }
+
+                    <small class="text-muted">
+                        <strong>Allowed formats:</strong> .txt, .doc, .docx, .pdf
+                    </small>
+
+                    <small class="text-muted">
+                        <strong>Maximum file size:</strong> 10 MB
+                    </small>
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Release Type</label>
+
+                <select class="form-select" @bind="releaseType">
+                    <option value="Stable">Stable</option>
+                    <option value="Beta">Beta</option>
+                </select>
+            </div>
+
+            <button class="btn btn-primary"
+                    disabled="@(!IsFormValid || isUploading)"
+                    @onclick="SubmitUpload">
+
+                @if (isUploading)
+                {
+                    <span>
+                        <span class="spinner-border spinner-border-sm me-2"
+                              role="status"
+                              aria-hidden="true"></span>
+                        Uploading...
+                    </span>
+                }
+                else
+                {
+                    <span>Upload Build</span>
+                }
+            </button>
+
+        </div>
+    </div>
+</div>
+
+@code
+{
+    private int fileInputKey = 0;
+    private int releaseNotesInputKey = 0;
+
+    private List<Wauly_CRP.Models.Platform> platforms = new();
+
+    private int platformId = 0;
+
+    private string version = "";
+    private string releaseType = "Stable";
+
+    private IBrowserFile? selectedFile;
+    private IBrowserFile? selectedReleaseNotesFile;
+
+    private bool isUploading = false;
+
+    private string successMessage = "";
+    private string errorMessage = "";
+
+    private const long MaxFileSize = 100 * 1024 * 1024; // 100 MB
+    private const long MaxReleaseNotesFileSize = 10 * 1024 * 1024; // 10 MB
+
+    private bool IsFormValid =>
+    platformId > 0 &&
+    !string.IsNullOrWhiteSpace(version) &&
+    selectedFile != null &&
+    selectedFile.Size > 0 &&
+    selectedFile.Size <= MaxFileSize &&
+    selectedReleaseNotesFile != null &&
+    selectedReleaseNotesFile.Size > 0 &&
+    selectedReleaseNotesFile.Size <= MaxReleaseNotesFileSize &&
+    AllowedReleaseNotesExtensions.Contains(
+        Path.GetExtension(selectedReleaseNotesFile.Name)
+            .ToLowerInvariant());
+
+    private static readonly string[] AllowedReleaseNotesExtensions =
+    {
+        ".txt",
+        ".doc",
+        ".docx",
+        ".pdf"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPlatforms();
+    }
+
+    private async Task LoadPlatforms()
+    {
+        await using var connection =
+            await DbConnectionFactory.CreateConnectionAsync();
+
+        var sql = @"
+            SELECT
+                id AS Id,
+                name AS Name,
+                file_extension AS FileExtension,
+                is_active AS IsActive
+            FROM platforms
+            WHERE is_active = TRUE
+            ORDER BY id";
+
+        platforms = (await connection.QueryAsync<Wauly_CRP.Models.Platform>(sql))
+            .ToList();
+    }
+
+    private void FileSelected(InputFileChangeEventArgs args)
+    {
+        if (args.File is null)
+            return;
+
+        selectedFile = args.File;
+
+        errorMessage = "";
+        successMessage = "";
+    }
+
+    private void ReleaseNotesFileSelected(InputFileChangeEventArgs args)
+    {
+        errorMessage = "";
+        successMessage = "";
+
+        var file = args.File;
+        var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+
+        if (!AllowedReleaseNotesExtensions.Contains(extension))
+        {
+            errorMessage = "Release Notes must be a .txt, .doc, .docx, or .pdf file.";
+
+            selectedReleaseNotesFile = null;
+            releaseNotesInputKey++;
+
+            return;
+        }
+
+        if (file.Size == 0)
+        {
+            errorMessage = "Release Notes file is empty.";
+
+            selectedReleaseNotesFile = null;
+            releaseNotesInputKey++;
+
+            return;
+        }
+
+        if (file.Size > MaxReleaseNotesFileSize)
+        {
+            errorMessage = "Release Notes file cannot exceed 10 MB.";
+
+            selectedReleaseNotesFile = null;
+            releaseNotesInputKey++;
+
+            return;
+        }
+
+        selectedReleaseNotesFile = file;
+    }
+
+    private async Task SubmitUpload()
+    {
+        errorMessage = "";
+        successMessage = "";
+
+        if (platformId <= 0)
+        {
+            errorMessage = "Please select a platform.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            errorMessage = "Please enter the build version.";
+            return;
+        }
+
+        if (selectedFile == null)
+        {
+            errorMessage = "Please select a build file.";
+            return;
+        }
+
+        if (selectedFile.Size == 0)
+        {
+            errorMessage = "Selected file is empty.";
+            return;
+        }
+
+        if (selectedFile.Size > MaxFileSize)
+        {
+            errorMessage = "File size cannot exceed 100 MB.";
+            return;
+        }
+
+        // Release Notes are mandatory
+        if (selectedReleaseNotesFile == null)
+        {
+            errorMessage = "Please select a Release Notes file.";
+            return;
+        }
+
+        if (selectedReleaseNotesFile.Size == 0)
+        {
+            errorMessage = "Release Notes file is empty.";
+            return;
+        }
+
+        if (selectedReleaseNotesFile.Size > MaxReleaseNotesFileSize)
+        {
+            errorMessage = "Release Notes file cannot exceed 10 MB.";
+            return;
+        }
+
+        // Validate Release Notes extension again before upload
+        var releaseNotesExtension =
+            Path.GetExtension(selectedReleaseNotesFile.Name).ToLowerInvariant();
+
+        if (!AllowedReleaseNotesExtensions.Contains(releaseNotesExtension))
+        {
+            errorMessage = "Release Notes must be a .txt, .doc, or .pdf file.";
+            return;
+        }
+
+        isUploading = true;
+
+        try
+        {
+            await ReleaseBuildService.UploadBuildAsync(
+                platformId,
+                version.Trim(),
+                selectedReleaseNotesFile,
+                releaseType,
+                selectedFile);
+
+            successMessage = "Build uploaded successfully!";
+
+            // Reset form after successful upload
+            platformId = 0;
+            version = "";
+            releaseType = "Stable";
+
+            selectedFile = null;
+            fileInputKey++;
+
+            selectedReleaseNotesFile = null;
+            releaseNotesInputKey++;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isUploading = false;
+        }
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        return bytes switch
+        {
+            >= 1024 * 1024 => $"{bytes / (1024d * 1024d):0.00} MB",
+            >= 1024 => $"{bytes / 1024d:0.00} KB",
+            _ => $"{bytes} bytes"
+        };
+    }
+}

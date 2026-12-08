@@ -1,0 +1,334 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Identity;
+using Wauly_CRP.Components;
+using Wauly_CRP.Data;
+using Wauly_CRP.Models;
+using Wauly_CRP.Services;
+using AppAuthenticationService = Wauly_CRP.Services.AuthenticationService;
+using Dapper;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// PostgreSQL configuration
+var connectionString = builder.Configuration
+    .GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException(
+        "Database connection string is missing.");
+
+builder.Services.AddSingleton(
+    Npgsql.NpgsqlDataSource.Create(connectionString));
+
+builder.Services.AddScoped<DbConnectionFactory>();
+
+// Application services
+builder.Services.AddScoped<PlatformService>();
+builder.Services.AddScoped<ReleaseBuildService>();
+builder.Services.AddScoped<AppAuthenticationService>();
+builder.Services.AddScoped<FieldReportService>();
+builder.Services.AddScoped<BuildDownloadService>();
+
+// Password hashing
+builder.Services.AddSingleton<PasswordHasher<ApplicationUser>>();
+
+// Azure Blob Storage
+builder.Services.AddSingleton<BlobStorageService>();
+
+// Authentication
+builder.Services
+    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "Wauly.CRP.Auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+
+        options.LoginPath = "/login";
+        options.AccessDeniedPath = "/access-denied";
+
+        options.ExpireTimeSpan = TimeSpan.FromHours(8);
+        options.SlidingExpiration = true;
+    });
+
+// Authorization
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("TechTeamOnly", policy =>
+        policy.RequireRole("Team Admin", "Team Member")
+              .RequireClaim("Team", "TechTeam"));
+
+    options.AddPolicy("OperationTeamOnly", policy =>
+        policy.RequireRole("Team Admin", "Team Member")
+              .RequireClaim("Team", "OperationTeam"));
+
+    // Both teams can view complaints and responses
+    options.AddPolicy("FieldReportView", policy =>
+        policy.RequireRole("Team Admin", "Team Member")
+              .RequireAssertion(context =>
+                  context.User.HasClaim("Team", "TechTeam") ||
+                  context.User.HasClaim("Team", "OperationTeam")));
+
+    // Only TechTeam can respond
+    options.AddPolicy("FieldReportRespond", policy =>
+        policy.RequireRole("Team Admin", "Team Member")
+              .RequireClaim("Team", "TechTeam"));
+});
+
+builder.Services.AddCascadingAuthenticationState();
+
+// Blazor configuration
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents(options =>
+    {
+        options.DetailedErrors = builder.Environment.IsDevelopment();
+    });
+
+builder.Services.Configure<EmailSettings>(
+    builder.Configuration.GetSection("EmailSettings"));
+
+builder.Services.AddScoped<InvitationEmailService>();
+
+builder.Services.AddScoped<InvitationTokenService>();
+
+var app = builder.Build();
+
+// HTTP pipeline
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+}
+
+app.UseHttpsRedirection();
+
+app.UseStaticFiles();
+
+app.UseAuthentication();
+
+app.UseAuthorization();
+
+app.UseAntiforgery();
+
+// Login endpoint
+app.MapPost(
+    "/account/login",
+    async (
+        HttpContext context,
+        AppAuthenticationService authenticationService,
+        IAntiforgery antiforgery) =>
+    {
+        try
+        {
+            await antiforgery.ValidateRequestAsync(context);
+        }
+        catch (AntiforgeryValidationException)
+        {
+            return Results.Redirect("/login?error=invalid");
+        }
+
+        var form = await context.Request.ReadFormAsync();
+
+        var email = form["Email"].ToString();
+        var password = form["Password"].ToString();
+
+        if (string.IsNullOrWhiteSpace(email) ||
+            string.IsNullOrWhiteSpace(password))
+        {
+            return Results.Redirect("/login?error=invalid");
+        }
+
+        var user = await authenticationService.ValidateUserAsync(
+            email,
+            password);
+
+        if (user == null)
+        {
+            return Results.Redirect("/login?error=invalid");
+        }
+
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new(ClaimTypes.Name, user.FullName),
+            new(ClaimTypes.Email, user.Email),
+          new Claim(ClaimTypes.Role, user.RoleName ?? string.Empty),
+            new("Team", user.Team)
+        };
+
+        var identity = new ClaimsIdentity(
+            claims,
+            CookieAuthenticationDefaults.AuthenticationScheme);
+
+        var principal = new ClaimsPrincipal(identity);
+
+        await context.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            principal,
+            new AuthenticationProperties
+            {
+                IsPersistent = true,
+                AllowRefresh = true,
+                ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
+            });
+
+        return Results.Redirect("/");
+    })
+    .AllowAnonymous();
+
+// Logout endpoint
+app.MapPost(
+    "/account/logout",
+    async (
+        HttpContext context,
+        IAntiforgery antiforgery) =>
+    {
+        try
+        {
+            await antiforgery.ValidateRequestAsync(context);
+        }
+        catch (AntiforgeryValidationException)
+        {
+            return Results.BadRequest("Invalid logout request.");
+        }
+
+        await context.SignOutAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme);
+
+        return Results.Redirect("/login");
+    })
+    .RequireAuthorization();
+
+// Download build from Azure Blob Storage & log download history
+app.MapGet(
+    "/download-build/{buildId:int}",
+    async (
+        int buildId,
+        HttpContext httpContext,
+        DbConnectionFactory dbFactory,
+        ReleaseBuildService releaseBuildService,
+        BuildDownloadService downloadService) =>
+    {
+        var build =
+            await releaseBuildService.GetBuildDownloadAsync(buildId);
+
+        if (build == null)
+        {
+            return Results.NotFound("Build file not found.");
+        }
+
+        await using var conn = await dbFactory.CreateConnectionAsync();
+        var buildMeta = await conn.QueryFirstOrDefaultAsync<(string Version, int PlatformId, string PlatformName)?>(
+            """
+            SELECT
+                rb.version AS Version,
+                p.id AS PlatformId,
+                p.name AS PlatformName
+            FROM release_builds rb
+            INNER JOIN platforms p ON p.id = rb.platform_id
+            WHERE rb.id = @BuildId
+            """,
+            new { BuildId = buildId });
+
+        var userName = httpContext.User.Identity?.Name
+            ?? httpContext.User.FindFirst(ClaimTypes.Name)?.Value
+            ?? "Unknown User";
+
+        var userIdClaim = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        int? userId = int.TryParse(userIdClaim, out var parsedUserId) ? parsedUserId : null;
+
+        var userRole = httpContext.User.FindFirst(ClaimTypes.Role)?.Value
+            ?? string.Empty;
+
+        await downloadService.LogDownloadAsync(new BuildDownloadHistory
+        {
+            UserId = userId,
+            DownloadedBy = userName,
+            UserRole = userRole,
+            BuildId = buildId,
+            BuildVersion = buildMeta?.Version ?? build.Value.FileName,
+            PlatformId = buildMeta?.PlatformId,
+            PlatformName = buildMeta?.PlatformName ?? string.Empty,
+            DownloadedAt = DateTime.UtcNow
+        });
+
+        return Results.File(
+            build.Value.FileStream,
+            contentType: "application/octet-stream",
+            fileDownloadName: build.Value.FileName);
+    })
+    .RequireAuthorization();
+
+// Download Release Notes attachment from Azure Blob Storage
+app.MapGet(
+    "/download-release-notes/{buildId:int}",
+    async (
+        int buildId,
+        ReleaseBuildService releaseBuildService) =>
+    {
+        var releaseNotes =
+            await releaseBuildService.GetReleaseNotesDownloadAsync(buildId);
+
+        if (releaseNotes == null)
+        {
+            return Results.NotFound(
+                "Release Notes attachment not found.");
+        }
+
+        return Results.File(
+            releaseNotes.Value.FileStream,
+            contentType: "application/octet-stream",
+            fileDownloadName: releaseNotes.Value.FileName);
+    })
+    .RequireAuthorization();
+
+// Download Field Report screenshot from Azure Blob Storage
+app.MapGet(
+    "/download-field-report-attachment/{attachmentId:int}",
+    async Task<IResult> (
+        int attachmentId,
+        FieldReportService fieldReportService,
+        BlobStorageService blobStorageService) =>
+    {
+        var attachment =
+            await fieldReportService.GetAttachmentAsync(attachmentId);
+
+        if (attachment == null)
+        {
+            return Results.NotFound("Attachment not found.");
+        }
+
+        var stream =
+            await blobStorageService.DownloadAsync(attachment.FilePath);
+
+        if (stream == null)
+        {
+            return Results.NotFound("File not found in storage.");
+        }
+
+        var extension = Path.GetExtension(attachment.FileName)
+            .ToLowerInvariant();
+
+        var contentType = extension switch
+        {
+            ".png" => "image/png",
+            ".jpg" => "image/jpeg",
+            ".jpeg" => "image/jpeg",
+            _ => "application/octet-stream"
+        };
+
+        return Results.File(
+            stream,
+            contentType,
+            attachment.FileName);
+    })
+    .RequireAuthorization(policy =>
+        policy.RequireRole("TechTeam", "OperationTeam"));
+
+// Blazor application
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+app.Run();

@@ -1,0 +1,75 @@
+﻿@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin")]
+@page "/download-history"
+@using Wauly_CRP.Models
+@using Wauly_CRP.Services
+@inject BuildDownloadService BuildDownloadService
+
+<PageTitle>Build Download History</PageTitle>
+
+<div class="roles-page">
+    <div class="roles-header">
+        <div>
+            <div class="breadcrumb">
+                Operations <span>/</span> Download history
+            </div>
+            <h3>Build download history</h3>
+            <p>Track builds downloaded by the Operations Team</p>
+        </div>
+    </div>
+
+    @if (_history is null)
+    {
+        <div class="empty-roles">Loading download history...</div>
+    }
+    else if (_history.Count == 0)
+    {
+        <div class="empty-roles">No build downloads recorded yet.</div>
+    }
+    else
+    {
+        <div class="users-table-container">
+            <table class="users-table">
+                <thead>
+                    <tr>
+                        <th>Downloaded By</th>
+                        <th>Role</th>
+                        <th>Platform</th>
+                        <th>Build Version</th>
+                        <th>Downloaded At</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _history)
+                    {
+                        <tr @key="item.Id">
+                            <td>
+                                <div class="user-name">@item.DownloadedBy</div>
+                            </td>
+                            <td>
+                                <span class="user-role">@(string.IsNullOrWhiteSpace(item.UserRole) ? "-" : item.UserRole)</span>
+                            </td>
+                            <td>@item.PlatformName</td>
+                            <td><strong>@item.BuildVersion</strong></td>
+                            <td>@item.DownloadedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    private List<BuildDownloadHistory>? _history;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadHistoryAsync();
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        var items = await BuildDownloadService.GetDownloadHistoryAsync(operationsTeamOnly: false);
+        _history = items.ToList();
+    }
+}

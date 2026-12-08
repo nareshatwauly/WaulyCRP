@@ -1,0 +1,489 @@
+﻿@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin")]
+@page "/roles"
+@using Wauly_CRP.Data
+@using Wauly_CRP.Models
+@using Wauly_CRP.Services
+@using Dapper
+@using Npgsql
+
+@inject DbConnectionFactory DbConnectionFactory
+@inject FieldReportService FieldReportService
+
+<PageTitle>Role Management</PageTitle>
+
+<div class="roles-page">
+
+    <!-- Page Header -->
+    <div class="roles-header">
+        <div>
+            <div class="breadcrumb">
+                Members & Roles <span>/</span> Role management
+            </div>
+
+            <h3>Role management</h3>
+            <p>Manage Roles</p>
+        </div>
+
+        <button type="button" class="btn-add-role" @onclick="OpenAddDrawer">
+            <span>+</span> Add new role
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="alert alert-success alert-dismissible fade show mb-4" role="alert">
+            @_statusMessage
+            <button type="button" class="btn-close" @onclick="() => _statusMessage = null"></button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">
+            @_errorMessage
+            <button type="button" class="btn-close" @onclick="() => _errorMessage = null"></button>
+        </div>
+    }
+
+    <!-- Role Cards -->
+    <div class="roles-grid">
+
+        @foreach (var role in RoleList)
+        {
+            <div class="role-card" @key="role.RoleId">
+
+                <div class="role-card-header">
+
+                    <div class="role-icon @(role.RoleName == "Team Admin" ? "admin-icon" : "user-icon")">
+                        @if (role.RoleName == "Team Admin")
+                        {
+                            <span>♛</span>
+                        }
+                        else
+                        {
+                            <span>♙</span>
+                        }
+                    </div>
+
+                    <div class="role-title">
+                        <h5>@role.RoleName</h5>
+
+                        @if (role.RoleName == "Team Admin" ||
+                       role.RoleName == "Team Member")
+                        {
+                            <span class="default-label">Default role</span>
+                        }
+                        else
+                        {
+                            <span class="custom-label">Custom role</span>
+                        }
+                    </div>
+
+                    <div class="role-actions">
+                        <button type="button"
+                                title="Edit role"
+                                class="action-btn"
+                                @onclick="() => OpenEditDrawer(role)">
+                            ✎
+                        </button>
+
+                        <button type="button"
+                                title="Delete role"
+                                aria-label="Delete role"
+                                class="action-btn"
+                                @onclick="() => PromptDeleteRole(role)">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
+
+                </div>
+
+                <div class="role-description">
+                    @(string.IsNullOrWhiteSpace(role.Description)
+                        ? "No description available"
+                        : role.Description)
+                </div>
+
+                <div class="role-card-footer">
+                    <span class="role-status @(role.IsActive ? "active" : "inactive")">
+                        @(role.IsActive ? "Active" : "Inactive")
+                    </span>
+
+                    <span class="role-date">
+                        @role.CreatedDate.ToString("dd MMM yyyy")
+                    </span>
+                </div>
+
+            </div>
+        }
+
+        @if (RoleList.Count == 0)
+        {
+            <div class="empty-roles">
+                No roles found. Click Add new role to create one.
+            </div>
+        }
+
+    </div>
+
+</div>
+
+
+<!-- Drawer Backdrop -->
+<div class="drawer-backdrop @(IsDrawerOpen ? "show" : "")"
+     @onclick="CloseDrawer">
+</div>
+
+
+<!-- Right Side Drawer -->
+<div class="role-drawer @(IsDrawerOpen ? "open" : "")">
+
+    <!-- Drawer Header -->
+    <div class="drawer-header">
+
+        <div>
+            <h4>@DrawerTitle</h4>
+            <p>Manage role details and access</p>
+        </div>
+
+        <button type="button" class="drawer-close" @onclick="CloseDrawer">
+            ×
+        </button>
+
+    </div>
+
+
+    <!-- Drawer Body -->
+    <div class="drawer-body">
+
+        <div class="form-group">
+            <label>Role Name <span>*</span></label>
+
+            <input type="text"
+                   class="form-control"
+                   placeholder="Enter role name"
+                   @bind="SelectedRole.RoleName" />
+
+            @if (ShowValidation && string.IsNullOrWhiteSpace(SelectedRole.RoleName))
+            {
+                <small class="validation-error">
+                    Role name is required.
+                </small>
+            }
+        </div>
+
+
+        <div class="form-group">
+            <label>Description</label>
+
+            <textarea class="form-control"
+                      rows="4"
+                      placeholder="Enter role description"
+                      @bind="SelectedRole.Description">
+            </textarea>
+        </div>
+
+
+        <div class="form-group">
+            <label>Role Status</label>
+
+            <div class="status-toggle">
+                <label class="switch">
+                    <input type="checkbox"
+                           @bind="SelectedRole.IsActive" />
+                    <span class="slider"></span>
+                </label>
+
+                <span>
+                    @(SelectedRole.IsActive ? "Active" : "Inactive")
+                </span>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- Drawer Footer -->
+    <div class="drawer-footer">
+
+        <button type="button"
+                class="btn-cancel"
+                @onclick="CloseDrawer">
+            Cancel
+        </button>
+
+        <button type="button"
+                class="btn-save"
+                @onclick="SaveRole"
+                disabled="@IsSaving">
+
+            @(IsSaving ? "Saving..." : "Save Role")
+
+        </button>
+
+    </div>
+
+</div>
+
+
+<!-- Delete Confirmation Modal -->
+@if (_roleToDelete is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0, 0, 0, 0.5); z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirm Delete</h5>
+                    <button type="button"
+                            class="btn-close"
+                            @onclick="CancelDeleteRole"
+                            disabled="@IsDeleting"></button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="mb-1">Are you sure you want to delete this role or not?</p>
+                    <small class="text-muted">
+                        Role: <strong>@_roleToDelete.RoleName</strong>
+                    </small>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn btn-secondary"
+                            @onclick="CancelDeleteRole"
+                            disabled="@IsDeleting">
+                        Cancel
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-danger"
+                            @onclick="ConfirmDeleteRole"
+                            disabled="@IsDeleting">
+                        @(IsDeleting ? "Deleting..." : "Delete")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+
+@code {
+
+    private List<RoleDetails> RoleList = new();
+
+    private RoleDetails SelectedRole = new();
+
+    private bool IsDrawerOpen = false;
+    private bool IsSaving = false;
+    private bool ShowValidation = false;
+
+    private string DrawerTitle = "Add New Role";
+    private string? _statusMessage;
+    private string? _errorMessage;
+
+    private RoleDetails? _roleToDelete;
+    private bool IsDeleting = false;
+
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRoles();
+    }
+
+
+    // Load Roles
+    private async Task LoadRoles()
+    {
+        try
+        {
+            using var connection = await DbConnectionFactory.CreateConnectionAsync();
+
+            string sql = @"
+                SELECT
+                    roleid AS ""RoleId"",
+                    rolename AS ""RoleName"",
+                    description AS ""Description"",
+                    isactive AS ""IsActive"",
+                    createddate AS ""CreatedDate""
+                FROM roles
+                ORDER BY roleid DESC";
+
+            var result = await connection.QueryAsync<RoleDetails>(sql);
+
+            RoleList = result.ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Error loading roles: " + ex.Message);
+        }
+    }
+
+
+    // Open Add Drawer
+    private void OpenAddDrawer()
+    {
+        SelectedRole = new RoleDetails
+            {
+                IsActive = true,
+                CreatedDate = DateTime.Now
+            };
+
+        DrawerTitle = "Add New Role";
+
+        ShowValidation = false;
+
+        IsDrawerOpen = true;
+    }
+
+
+    // Open Edit Drawer
+    private void OpenEditDrawer(RoleDetails role)
+    {
+        SelectedRole = new RoleDetails
+            {
+                RoleId = role.RoleId,
+                RoleName = role.RoleName,
+                Description = role.Description,
+                IsActive = role.IsActive,
+                CreatedDate = role.CreatedDate
+            };
+
+        DrawerTitle = "Edit Role";
+
+        ShowValidation = false;
+
+        IsDrawerOpen = true;
+    }
+
+
+    // Close Drawer
+    private void CloseDrawer()
+    {
+        IsDrawerOpen = false;
+        ShowValidation = false;
+    }
+
+
+    // Save Role
+    private async Task SaveRole()
+    {
+        ShowValidation = true;
+        _errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(SelectedRole.RoleName))
+        {
+            return;
+        }
+
+        try
+        {
+            IsSaving = true;
+
+            using var connection = await DbConnectionFactory.CreateConnectionAsync();
+
+            if (SelectedRole.RoleId == 0)
+            {
+                string insertSql = @"
+                    INSERT INTO roles
+                    (
+                        rolename,
+                        description,
+                        isactive,
+                        createddate
+                    )
+                    VALUES
+                    (
+                        @RoleName,
+                        @Description,
+                        @IsActive,
+                        @CreatedDate
+                    )";
+
+                SelectedRole.CreatedDate = DateTime.Now;
+
+                await connection.ExecuteAsync(insertSql, SelectedRole);
+                _statusMessage = $"Role '{SelectedRole.RoleName}' created.";
+            }
+            else
+            {
+                string updateSql = @"
+                    UPDATE roles
+                    SET
+                        rolename = @RoleName,
+                        description = @Description,
+                        isactive = @IsActive
+                    WHERE roleid = @RoleId";
+
+                await connection.ExecuteAsync(updateSql, SelectedRole);
+                _statusMessage = $"Role '{SelectedRole.RoleName}' updated.";
+            }
+
+            await LoadRoles();
+
+            CloseDrawer();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Unable to save role: " + ex.Message;
+            Console.WriteLine("Error saving role: " + ex.Message);
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+
+    // Delete Role
+    private void PromptDeleteRole(RoleDetails role)
+    {
+        _errorMessage = null;
+        _roleToDelete = role;
+    }
+
+    private void CancelDeleteRole()
+    {
+        if (!IsDeleting)
+        {
+            _roleToDelete = null;
+        }
+    }
+
+    private async Task ConfirmDeleteRole()
+    {
+        if (_roleToDelete is null)
+            return;
+
+        var role = _roleToDelete;
+        _errorMessage = null;
+
+        try
+        {
+            IsDeleting = true;
+
+            using var connection = await DbConnectionFactory.CreateConnectionAsync();
+
+            const string deleteSql = @"
+                DELETE FROM roles
+                WHERE roleid = @RoleId";
+
+            await connection.ExecuteAsync(deleteSql, new { RoleId = role.RoleId });
+
+            _statusMessage = $"Role '{role.RoleName}' deleted.";
+            _roleToDelete = null;
+
+            await LoadRoles();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Unable to delete role '{role.RoleName}'. It may be assigned to existing users.";
+            Console.WriteLine("Error deleting role: " + ex.Message);
+        }
+        finally
+        {
+            IsDeleting = false;
+        }
+    }
+
+}

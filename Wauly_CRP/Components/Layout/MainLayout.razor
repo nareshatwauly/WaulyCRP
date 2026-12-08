@@ -1,0 +1,115 @@
+﻿@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using Dapper
+@using Wauly_CRP.Data
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject DbConnectionFactory DbConnectionFactory
+
+<div class="crp-app">
+    <header class="crp-header">
+        <div class="crp-brand">
+            <div class="crp-logo">
+                <img src="images/waulylogo.png" alt="Wauly Logo" />
+            </div>
+            <div class="crp-brand-text">
+                <span class="crp-brand-name">Wauly</span>
+                <span class="crp-app-name">CRP Management</span>
+            </div>
+        </div>
+
+        <div class="crp-header-right">
+            <AuthorizeView>
+                <Authorized Context="auth">
+                    <div class="crp-user-info">
+                        <div class="crp-user-avatar">
+                            @(string.IsNullOrWhiteSpace(FullName)
+                                ? "U"
+                                : FullName.Substring(0, 1).ToUpper())
+                        </div>
+
+                        <div class="crp-user-details">
+                            <span class="crp-user-name">
+                                @FullName
+                            </span>
+
+                            <span class="crp-user-role">
+                                @auth.User.FindFirst("Team")?.Value
+                                -
+                                @if (auth.User.IsInRole("Team Admin"))
+                                {
+                                    <span>Team Admin</span>
+                                }
+                                else if (auth.User.IsInRole("Team Member"))
+                                {
+                                    <span>Team Member</span>
+                                }
+                            </span>
+
+                            @if (LastLogin.HasValue)
+                            {
+                                <span class="crp-user-last-login">
+                                    Last Login: @LastLogin.Value.ToString("dd MMM yyyy, hh:mm tt")
+                                </span>
+                            }
+                        </div>
+                    </div>
+
+                    <form method="post" action="/account/logout">
+                        <AntiforgeryToken />
+                        <button type="submit" class="crp-logout-button">
+                            <span>Logout</span>
+                        </button>
+                    </form>
+                </Authorized>
+            </AuthorizeView>
+        </div>
+    </header>
+
+    <div class="crp-body">
+        <aside class="crp-sidebar">
+            <NavMenu />
+        </aside>
+
+        <main class="crp-main">
+            <div class="crp-content">
+                @Body
+            </div>
+        </main>
+    </div>
+</div>
+
+@code {
+    private string FullName = string.Empty;
+    private DateTime? LastLogin;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user.Identity != null && user.Identity.IsAuthenticated)
+        {
+            FullName = user.FindFirst(ClaimTypes.Name)?.Value
+                       ?? user.Identity.Name
+                       ?? string.Empty;
+
+            var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            int id;
+
+            if (int.TryParse(userId, out id))
+            {
+                await using var connection =
+                    await DbConnectionFactory.CreateConnectionAsync();
+
+                string sql = "SELECT last_login FROM users WHERE id = @UserId";
+
+                LastLogin = await connection.QuerySingleOrDefaultAsync<DateTime?>(
+                    sql,
+                    new { UserId = id });
+            }
+        }
+    }
+}

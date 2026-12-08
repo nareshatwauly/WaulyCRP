@@ -1,0 +1,433 @@
+﻿@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin")]
+@page "/platforms"
+@using Wauly_CRP.Models
+@using Wauly_CRP.Services
+@inject PlatformService PlatformService
+
+<PageTitle>Platform Management</PageTitle>
+
+<div class="roles-page">
+
+    <!-- Page Header -->
+    <div class="roles-header">
+        <div>
+            <div class="breadcrumb">
+                Master Data <span>/</span> Platform management
+            </div>
+
+            <h3>Platform management</h3>
+            <p>Manage supported platforms and file extensions</p>
+        </div>
+
+        <button type="button" class="btn-add-role" @onclick="OpenAddDrawer">
+            <span>+</span> Add new platform
+        </button>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="alert alert-success alert-dismissible fade show mb-4" role="alert">
+            @_statusMessage
+            <button type="button" class="btn-close" @onclick="() => _statusMessage = null"></button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">
+            @_errorMessage
+            <button type="button" class="btn-close" @onclick="() => _errorMessage = null"></button>
+        </div>
+    }
+
+    <!-- Platform Cards -->
+    @if (_platforms is null)
+    {
+        <div class="empty-roles">Loading platforms...</div>
+    }
+    else
+    {
+        <div class="roles-grid">
+
+            @foreach (var platform in _platforms)
+            {
+                <div class="role-card" @key="platform.Id">
+
+                    <div class="role-card-header">
+
+                        <div class="role-icon @GetPlatformIconClass(platform.Name)">
+                            <span>@GetPlatformSymbol(platform.Name)</span>
+                        </div>
+
+                        <div class="role-title">
+                            <h5>@platform.Name</h5>
+                            <span class="custom-label">@platform.FileExtension</span>
+                        </div>
+
+                        <div class="role-actions">
+                            <button type="button"
+                                    title="Edit platform"
+                                    class="action-btn"
+                                    @onclick="() => OpenEditDrawer(platform)">
+                                ✎
+                            </button>
+
+                            <button type="button"
+                                    title="Delete platform"
+                                    aria-label="Delete platform"
+                                    class="action-btn"
+                                    @onclick="() => PromptDeletePlatform(platform)">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+
+                    </div>
+
+                    <div class="role-description">
+                        Package format: <strong>@platform.FileExtension</strong> · Platform ID #@platform.Id
+                    </div>
+
+                    <div class="role-card-footer">
+                        <span class="role-status @(platform.IsActive ? "active" : "inactive")">
+                            @(platform.IsActive ? "Active" : "Inactive")
+                        </span>
+
+                        <span class="role-date">
+                            Extension: @platform.FileExtension
+                        </span>
+                    </div>
+
+                </div>
+            }
+
+            @if (_platforms.Count == 0)
+            {
+                <div class="empty-roles">
+                    No platforms found. Click Add new platform to create one.
+                </div>
+            }
+
+        </div>
+    }
+
+</div>
+
+
+<!-- Drawer Backdrop -->
+<div class="drawer-backdrop @(IsDrawerOpen ? "show" : "")"
+     @onclick="CloseDrawer">
+</div>
+
+
+<!-- Right Side Drawer -->
+<div class="role-drawer @(IsDrawerOpen ? "open" : "")">
+
+    <!-- Drawer Header -->
+    <div class="drawer-header">
+
+        <div>
+            <h4>@DrawerTitle</h4>
+            <p>Manage platform details and file extension</p>
+        </div>
+
+        <button type="button" class="drawer-close" @onclick="CloseDrawer">
+            ×
+        </button>
+
+    </div>
+
+
+    <!-- Drawer Body -->
+    <div class="drawer-body">
+
+        <div class="form-group">
+            <label>Platform Name <span>*</span></label>
+
+            <input type="text"
+                   class="form-control"
+                   placeholder="Enter platform name (e.g. Android, LG webOS)"
+                   @bind="SelectedPlatform.Name" />
+
+            @if (ShowValidation && string.IsNullOrWhiteSpace(SelectedPlatform.Name))
+            {
+                <small class="validation-error">
+                    Platform name is required.
+                </small>
+            }
+        </div>
+
+
+        <div class="form-group">
+            <label>File Extension <span>*</span></label>
+
+            <input type="text"
+                   class="form-control"
+                   placeholder="Enter file extension (e.g. .apk, .ipk, .wgt, .exe)"
+                   @bind="SelectedPlatform.FileExtension" />
+
+            @if (ShowValidation && string.IsNullOrWhiteSpace(SelectedPlatform.FileExtension))
+            {
+                <small class="validation-error">
+                    File extension is required.
+                </small>
+            }
+        </div>
+
+
+        <div class="form-group">
+            <label>Platform Status</label>
+
+            <div class="status-toggle">
+                <label class="switch">
+                    <input type="checkbox"
+                           @bind="SelectedPlatform.IsActive" />
+                    <span class="slider"></span>
+                </label>
+
+                <span>
+                    @(SelectedPlatform.IsActive ? "Active" : "Inactive")
+                </span>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- Drawer Footer -->
+    <div class="drawer-footer">
+
+        <button type="button"
+                class="btn-cancel"
+                @onclick="CloseDrawer">
+            Cancel
+        </button>
+
+        <button type="button"
+                class="btn-save"
+                @onclick="SavePlatform"
+                disabled="@IsSaving">
+            @(IsSaving ? "Saving..." : "Save Platform")
+        </button>
+
+    </div>
+
+</div>
+
+
+<!-- Delete Confirmation Modal -->
+@if (_platformToDelete is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0, 0, 0, 0.5); z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirm Delete</h5>
+                    <button type="button"
+                            class="btn-close"
+                            @onclick="CancelDelete"
+                            disabled="@IsDeleting"></button>
+                </div>
+
+                <div class="modal-body">
+                    <p class="mb-1">Are you sure you want to delete this file or not?</p>
+                    <small class="text-muted">
+                        Platform: <strong>@_platformToDelete.Name</strong> (@_platformToDelete.FileExtension)
+                    </small>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn btn-secondary"
+                            @onclick="CancelDelete"
+                            disabled="@IsDeleting">
+                        Cancel
+                    </button>
+
+                    <button type="button"
+                            class="btn btn-danger"
+                            @onclick="ConfirmDeletePlatform"
+                            disabled="@IsDeleting">
+                        @(IsDeleting ? "Deleting..." : "Delete")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+
+@code {
+    private List<Platform>? _platforms;
+
+    private Platform SelectedPlatform = new();
+
+    private bool IsDrawerOpen = false;
+    private bool IsSaving = false;
+    private bool ShowValidation = false;
+
+    private string DrawerTitle = "Add New Platform";
+    private string? _statusMessage;
+    private string? _errorMessage;
+
+    private Platform? _platformToDelete;
+    private bool IsDeleting = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPlatforms();
+    }
+
+    private async Task LoadPlatforms()
+    {
+        try
+        {
+            var result = await PlatformService.GetAllAsync();
+            _platforms = result.ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Error loading platforms: " + ex.Message);
+            _platforms ??= new List<Platform>();
+        }
+    }
+
+    private void OpenAddDrawer()
+    {
+        SelectedPlatform = new Platform
+            {
+                IsActive = true
+            };
+
+        DrawerTitle = "Add New Platform";
+        ShowValidation = false;
+        IsDrawerOpen = true;
+    }
+
+    private void OpenEditDrawer(Platform platform)
+    {
+        SelectedPlatform = new Platform
+            {
+                Id = platform.Id,
+                Name = platform.Name,
+                FileExtension = platform.FileExtension,
+                IsActive = platform.IsActive
+            };
+
+        DrawerTitle = "Edit Platform";
+        ShowValidation = false;
+        IsDrawerOpen = true;
+    }
+
+    private void CloseDrawer()
+    {
+        IsDrawerOpen = false;
+        ShowValidation = false;
+    }
+
+    private async Task SavePlatform()
+    {
+        ShowValidation = true;
+        _errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(SelectedPlatform.Name) ||
+            string.IsNullOrWhiteSpace(SelectedPlatform.FileExtension))
+        {
+            return;
+        }
+
+        try
+        {
+            IsSaving = true;
+
+            SelectedPlatform.Name = SelectedPlatform.Name.Trim();
+            SelectedPlatform.FileExtension = SelectedPlatform.FileExtension.Trim();
+
+            if (!SelectedPlatform.FileExtension.StartsWith('.'))
+            {
+                SelectedPlatform.FileExtension = "." + SelectedPlatform.FileExtension;
+            }
+
+            if (SelectedPlatform.Id == 0)
+            {
+                await PlatformService.CreateAsync(SelectedPlatform);
+                _statusMessage = $"Platform '{SelectedPlatform.Name}' created.";
+            }
+            else
+            {
+                await PlatformService.UpdateAsync(SelectedPlatform);
+                _statusMessage = $"Platform '{SelectedPlatform.Name}' updated.";
+            }
+
+            await LoadPlatforms();
+            CloseDrawer();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Unable to save platform: " + ex.Message;
+            Console.WriteLine("Error saving platform: " + ex.Message);
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private void PromptDeletePlatform(Platform platform)
+    {
+        _errorMessage = null;
+        _platformToDelete = platform;
+    }
+
+    private void CancelDelete()
+    {
+        if (!IsDeleting)
+        {
+            _platformToDelete = null;
+        }
+    }
+
+    private async Task ConfirmDeletePlatform()
+    {
+        if (_platformToDelete is null)
+            return;
+
+        var platform = _platformToDelete;
+        _errorMessage = null;
+
+        try
+        {
+            IsDeleting = true;
+            await PlatformService.DeleteAsync(platform.Id);
+            _statusMessage = $"Platform '{platform.Name}' deleted.";
+            _platformToDelete = null;
+            await LoadPlatforms();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Unable to delete '{platform.Name}'. It may be referenced by existing builds.";
+            Console.WriteLine("Error deleting platform: " + ex.Message);
+        }
+        finally
+        {
+            IsDeleting = false;
+        }
+    }
+
+    private static string GetPlatformIconClass(string? name) =>
+        name?.ToLowerInvariant() switch
+        {
+            var n when n is not null && n.Contains("android") => "admin-icon",
+            var n when n is not null && n.Contains("windows") => "user-icon",
+            _ => "user-icon"
+        };
+
+    private static string GetPlatformSymbol(string? name) =>
+        name?.ToLowerInvariant() switch
+        {
+            var n when n is not null && n.Contains("android") => "🤖",
+            var n when n is not null && n.Contains("webos") => "📺",
+            var n when n is not null && n.Contains("tizen") => "💠",
+            var n when n is not null && n.Contains("windows") => "🪟",
+            _ => "📦"
+        };
+}

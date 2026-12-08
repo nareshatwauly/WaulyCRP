@@ -1,0 +1,693 @@
+﻿using Dapper;
+using Wauly_CRP.Data;
+using Wauly_CRP.Models;
+
+namespace Wauly_CRP.Services;
+
+public class FieldReportService
+{
+    private readonly DbConnectionFactory _dbConnectionFactory;
+    private readonly BlobStorageService _blobStorageService;
+
+    private const int MaxAttachments = 5;
+    private const long MaxAttachmentSize = 10 * 1024 * 1024;
+
+    private const int MaxResponsesPerReport = 10;
+
+    private static readonly HashSet<string> AllowedExtensions =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".png",
+            ".jpg",
+            ".jpeg"
+        };
+
+    public FieldReportService(
+        DbConnectionFactory dbConnectionFactory,
+        BlobStorageService blobStorageService)
+    {
+        _dbConnectionFactory = dbConnectionFactory;
+        _blobStorageService = blobStorageService;
+    }
+
+    // ---------------------------------------------------------
+    // BUILD INFORMATION
+    // ---------------------------------------------------------
+
+    public async Task<FieldReportBuildInfo?> GetBuildInfoAsync(int buildId)
+    {
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        const string sql = """
+            SELECT
+                rb.id AS BuildId,
+                rb.platform_id AS PlatformId,
+                p.name AS PlatformName,
+                rb.version AS Version,
+                rb.release_type AS ReleaseType,
+                rb.uploaded_at
+            FROM release_builds rb
+            INNER JOIN platforms p
+                ON p.id = rb.platform_id
+            WHERE rb.id = @BuildId
+            """;
+
+        return await connection.QuerySingleOrDefaultAsync<FieldReportBuildInfo>(
+            sql,
+            new { BuildId = buildId });
+    }
+
+    // ---------------------------------------------------------
+    // REPORT COUNTS
+    // ---------------------------------------------------------
+
+    public async Task<int> GetReportCountAsync(int buildId)
+    {
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        const string sql = """
+            SELECT COUNT(*)
+            FROM field_reports
+            WHERE release_build_id = @BuildId
+            """;
+
+        return await connection.ExecuteScalarAsync<int>(
+            sql,
+            new { BuildId = buildId });
+    }
+
+    public async Task<Dictionary<int, int>> GetReportCountsAsync(
+        IEnumerable<int> buildIds)
+    {
+        var ids = buildIds.Distinct().ToArray();
+
+        if (ids.Length == 0)
+            return new Dictionary<int, int>();
+
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        const string sql = """
+            SELECT
+                release_build_id AS BuildId,
+                COUNT(*) AS ReportCount
+            FROM field_reports
+            WHERE release_build_id = ANY(@BuildIds)
+            GROUP BY release_build_id
+            """;
+
+        var results = await connection.QueryAsync<ReportCountResult>(
+            sql,
+            new { BuildIds = ids });
+
+        return results.ToDictionary(
+            x => x.BuildId,
+            x => x.ReportCount);
+    }
+
+    // ---------------------------------------------------------
+    // REPORT LIST
+    // ---------------------------------------------------------
+
+    public async Task<List<FieldReport>> GetReportsByBuildAsync(int buildId)
+    {
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        const string sql = """
+            SELECT
+                fr.id AS Id,
+                fr.release_build_id AS ReleaseBuildId,
+                p.name AS PlatformName,
+                rb.version AS Version,
+                rb.release_type AS ReleaseType,
+                fr.customer_name AS CustomerName,
+                fr.hardware_model AS HardwareModel,
+                fr.soc_identifier AS SocIdentifier,
+                fr.panel_identifier AS PanelIdentifier,
+                fr.display_hardware_identifier AS DisplayHardwareIdentifier,
+                fr.issue_description AS IssueDescription,
+                fr.created_at AS CreatedAt,
+                fr.severity AS Severity,
+                fr.status AS Status,
+                COUNT(fra.id)::int AS AttachmentCount
+
+            FROM field_reports fr
+            INNER JOIN release_builds rb
+                ON rb.id = fr.release_build_id
+            INNER JOIN platforms p
+                ON p.id = rb.platform_id
+            LEFT JOIN field_report_attachments fra
+                ON fra.field_report_id = fr.id
+            WHERE fr.release_build_id = @BuildId
+            GROUP BY
+                fr.id,
+                fr.release_build_id,
+                p.name,
+                rb.version,
+                rb.release_type,
+                fr.customer_name,
+                fr.hardware_model,
+                fr.soc_identifier,
+                fr.panel_identifier,
+                fr.display_hardware_identifier,
+                fr.issue_description,
+                fr.created_at,
+                fr.severity,
+                fr.status
+            ORDER BY fr.created_at DESC
+            """;
+
+        var reports = await connection.QueryAsync<FieldReport>(
+            sql,
+            new { BuildId = buildId });
+
+        return reports.ToList();
+    }
+
+    // ---------------------------------------------------------
+    // REPORT DETAILS
+    // ---------------------------------------------------------
+
+    public async Task<FieldReportDetails?> GetReportDetailsAsync(int reportId)
+    {
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        const string reportSql = """
+            SELECT
+                fr.id AS Id,
+                fr.release_build_id AS ReleaseBuildId,
+                p.name AS PlatformName,
+                rb.version AS Version,
+                rb.release_type AS ReleaseType,
+                fr.customer_name AS CustomerName,
+                fr.hardware_model AS HardwareModel,
+                fr.soc_identifier AS SocIdentifier,
+                fr.panel_identifier AS PanelIdentifier,
+                fr.display_hardware_identifier AS DisplayHardwareIdentifier,
+                fr.issue_description AS IssueDescription,
+                fr.created_at AS CreatedAt,
+                (
+                    SELECT COUNT(*)::int
+                    FROM field_report_attachments fra
+                    WHERE fra.field_report_id = fr.id
+                ) AS AttachmentCount
+            FROM field_reports fr
+            INNER JOIN release_builds rb
+                ON rb.id = fr.release_build_id
+            INNER JOIN platforms p
+                ON p.id = rb.platform_id
+            WHERE fr.id = @ReportId
+            """;
+
+        var report = await connection.QuerySingleOrDefaultAsync<FieldReport>(
+            reportSql,
+            new { ReportId = reportId });
+
+        if (report == null)
+            return null;
+
+        const string attachmentSql = """
+            SELECT
+                id AS Id,
+                field_report_id AS FieldReportId,
+                file_name AS FileName,
+                file_path AS FilePath,
+                uploaded_at AS UploadedAt
+            FROM field_report_attachments
+            WHERE field_report_id = @ReportId
+            ORDER BY uploaded_at
+            """;
+
+        var attachments =
+            await connection.QueryAsync<FieldReportAttachment>(
+                attachmentSql,
+                new { ReportId = reportId });
+
+        return new FieldReportDetails
+        {
+            Report = report,
+            Attachments = attachments.ToList()
+        };
+    }
+
+    // ---------------------------------------------------------
+    // CREATE FIELD REPORT
+    // ---------------------------------------------------------
+
+    public async Task<int> CreateReportAsync(
+    FieldReport report,
+    IReadOnlyList<(string Name, string ContentType, byte[] Content)> attachments)
+    {
+        if (report == null)
+            throw new ArgumentNullException(nameof(report));
+
+        attachments ??= Array.Empty<(string Name, string ContentType, byte[] Content)>();
+
+        // Required field validation
+        if (string.IsNullOrWhiteSpace(report.CustomerName))
+            throw new InvalidOperationException(
+                "Customer / Account Name is required.");
+
+        if (report.CustomerName.Trim().Length > 150)
+            throw new InvalidOperationException(
+                "Customer / Account Name cannot exceed 150 characters.");
+
+        if (string.IsNullOrWhiteSpace(report.IssueDescription))
+            throw new InvalidOperationException(
+                "Issue Description is required.");
+
+        // Screenshot count validation
+        if (attachments.Count > MaxAttachments)
+            throw new InvalidOperationException(
+                "Maximum 5 screenshots are allowed.");
+
+        // Screenshot validation
+        foreach (var file in attachments)
+        {
+            if (string.IsNullOrWhiteSpace(file.Name) ||
+                file.Content == null ||
+                file.Content.Length <= 0)
+            {
+                throw new InvalidOperationException(
+                    "An invalid file was selected.");
+            }
+
+            var extension = Path.GetExtension(file.Name);
+
+            if (!AllowedExtensions.Contains(extension))
+            {
+                throw new InvalidOperationException(
+                    $"Invalid screenshot file: {file.Name}. " +
+                    "Only PNG, JPG and JPEG files are allowed.");
+            }
+
+            if (file.Content.Length > MaxAttachmentSize)
+            {
+                throw new InvalidOperationException(
+                    $"{file.Name} exceeds the 10 MB limit.");
+            }
+        }
+
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        await using var transaction =
+            await connection.BeginTransactionAsync();
+
+        var uploadedBlobNames = new List<string>();
+
+        try
+        {
+            // Ensure build exists
+            const string buildCheckSql = """
+                SELECT COUNT(*)
+                FROM release_builds
+                WHERE id = @BuildId
+                """;
+
+            var buildExists = await connection.ExecuteScalarAsync<int>(
+                buildCheckSql,
+                new { BuildId = report.ReleaseBuildId },
+                transaction);
+
+            if (buildExists == 0)
+                throw new InvalidOperationException(
+                    "The selected build does not exist.");
+
+            // Insert report
+            const string insertReportSql = """
+                INSERT INTO field_reports
+                (
+                    release_build_id,
+                    customer_name,
+                    hardware_model,
+                    soc_identifier,
+                    panel_identifier,
+                    display_hardware_identifier,
+                    issue_description,
+                    severity
+                )
+                VALUES
+                (
+                    @ReleaseBuildId,
+                    @CustomerName,
+                    @HardwareModel,
+                    @SocIdentifier,
+                    @PanelIdentifier,
+                    @DisplayHardwareIdentifier,
+                    @IssueDescription,
+                    @Severity
+                )
+                RETURNING id
+                """;
+
+            var reportId = await connection.ExecuteScalarAsync<int>(
+                insertReportSql,
+                new
+                {
+                    report.ReleaseBuildId,
+                    CustomerName = report.CustomerName.Trim(),
+                    HardwareModel = report.HardwareModel?.Trim(),
+                    SocIdentifier = report.SocIdentifier?.Trim(),
+                    PanelIdentifier = report.PanelIdentifier?.Trim(),
+                    DisplayHardwareIdentifier =
+                        report.DisplayHardwareIdentifier?.Trim(),
+                    IssueDescription = report.IssueDescription.Trim(),
+                    severity = report.Severity.ToString()
+                    
+                },
+                transaction);
+
+            // Upload screenshots to Blob Storage
+            foreach (var file in attachments)
+            {
+                var safeFileName = SanitizeFileName(file.Name);
+
+                var blobName =
+                    $"FieldReports/{Guid.NewGuid():N}_{safeFileName}";
+
+                await using var fileStream =
+                    new MemoryStream(file.Content);
+
+                var contentType = GetContentType(
+                    Path.GetExtension(file.Name));
+
+                var blobUrl = await _blobStorageService.UploadAsync(
+                    blobName,
+                    fileStream,
+                    contentType);
+
+                uploadedBlobNames.Add(blobName);
+
+                // Insert attachment metadata
+                const string insertAttachmentSql = """
+        INSERT INTO field_report_attachments
+        (
+            field_report_id,
+            file_name,
+            file_path
+        )
+        VALUES
+        (
+            @FieldReportId,
+            @FileName,
+            @FilePath
+        )
+        """;
+
+                await connection.ExecuteAsync(
+                    insertAttachmentSql,
+                    new
+                    {
+                        FieldReportId = reportId,
+                        FileName = file.Name,
+                        FilePath = blobUrl
+                    },
+                    transaction);
+            }
+
+            await transaction.CommitAsync();
+
+            return reportId;
+        }
+        catch
+        {
+            try
+            {
+                await transaction.RollbackAsync();
+            }
+            catch
+            {
+                // Preserve the original exception.
+            }
+
+            // Cleanup uploaded blobs if DB transaction fails
+            foreach (var blobName in uploadedBlobNames)
+            {
+                try
+                {
+                    await _blobStorageService.DeleteAsync(blobName);
+                }
+                catch
+                {
+                    // Best-effort cleanup.
+                }
+            }
+
+            throw;
+        }
+    }
+
+    // ---------------------------------------------------------
+    // ATTACHMENT DOWNLOAD METADATA
+    // ---------------------------------------------------------
+
+    public async Task<FieldReportAttachmentDownload?>
+        GetAttachmentAsync(int attachmentId)
+    {
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        const string sql = """
+            SELECT
+                id AS Id,
+                field_report_id AS FieldReportId,
+                file_name AS FileName,
+                file_path AS FilePath
+            FROM field_report_attachments
+            WHERE id = @AttachmentId
+            """;
+
+        return await connection.QuerySingleOrDefaultAsync
+            <FieldReportAttachmentDownload>(
+                sql,
+                new { AttachmentId = attachmentId });
+    }
+
+    // ---------------------------------------------------------
+    // HELPERS
+    // ---------------------------------------------------------
+
+    private static string SanitizeFileName(string fileName)
+    {
+        var name = Path.GetFileName(fileName);
+
+        foreach (var invalidChar in Path.GetInvalidFileNameChars())
+        {
+            name = name.Replace(invalidChar, '_');
+        }
+
+        return name;
+    }
+
+    private static string GetContentType(string extension)
+    {
+        return extension.ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" => "image/jpeg",
+            ".jpeg" => "image/jpeg",
+            _ => "application/octet-stream"
+        };
+    }
+
+    private class ReportCountResult
+    {
+        public int BuildId { get; set; }
+        public int ReportCount { get; set; }
+    }
+
+    
+
+    private static readonly string[] AllowedStatuses =
+    {
+    "Open",
+    "In Progress",
+    "Resolved",
+    "Closed"
+};
+
+    public async Task<int> SaveResponseAsync(
+        FieldReportResponseInput input,
+        string respondedBy)
+    {
+        if (input.FieldReportId <= 0)
+            throw new ArgumentException("Invalid field report.");
+
+        if (string.IsNullOrWhiteSpace(input.Comments))
+            throw new ArgumentException("Response comments are required.");
+
+        if (string.IsNullOrWhiteSpace(respondedBy))
+            throw new ArgumentException("Responded by is required.");
+
+        if (!AllowedStatuses.Contains(input.Status))
+            throw new ArgumentException("Invalid issue status.");
+
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        await using var transaction =
+            await connection.BeginTransactionAsync();
+
+        try
+        {
+            // Lock the parent report row.
+            // This prevents concurrent submissions from exceeding the limit.
+            var reportId = await connection.QuerySingleOrDefaultAsync<int?>(
+                """
+            SELECT id
+            FROM public.field_reports
+            WHERE id = @ReportId
+            FOR UPDATE;
+            """,
+                new { ReportId = input.FieldReportId },
+                transaction);
+
+            if (reportId == null)
+                throw new InvalidOperationException("Field report not found.");
+
+            var responseCount = await connection.ExecuteScalarAsync<int>(
+                """
+            SELECT COUNT(*)
+            FROM public.field_report_responses
+            WHERE field_report_id = @ReportId;
+            """,
+                new { ReportId = input.FieldReportId },
+                transaction);
+
+            if (responseCount >= MaxResponsesPerReport)
+            {
+                throw new InvalidOperationException(
+                    "Maximum conversation limit reached for this field report.");
+            }
+
+            var responseId = await connection.ExecuteScalarAsync<int>(
+                """
+            INSERT INTO public.field_report_responses
+            (
+                field_report_id,
+                status,
+                comments,
+                responded_by
+            )
+            VALUES
+            (
+                @ReportId,
+                @Status,
+                @Comments,
+                @RespondedBy
+            )
+            RETURNING id;
+            """,
+                new
+                {
+                    ReportId = input.FieldReportId,
+                    input.Status,
+                    Comments = input.Comments.Trim(),
+                    RespondedBy = respondedBy.Trim()
+                },
+                transaction);
+
+            await connection.ExecuteAsync(
+                """
+            UPDATE public.field_reports
+            SET status = @Status
+            WHERE id = @ReportId;
+            """,
+                new
+                {
+                    input.Status,
+                    ReportId = input.FieldReportId
+                },
+                transaction);
+
+            await transaction.CommitAsync();
+
+            return responseId;
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
+    public async Task<List<FieldReportResponse>>
+        GetResponsesByReportAsync(int reportId)
+    {
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        const string sql = """
+        SELECT
+            id AS Id,
+            field_report_id AS FieldReportId,
+            status AS Status,
+            comments AS Comments,
+            responded_by AS RespondedBy,
+            created_at AS CreatedAt
+        FROM public.field_report_responses
+        WHERE field_report_id = @ReportId
+        ORDER BY created_at DESC, id DESC;
+        """;
+
+        var responses = (await connection.QueryAsync<FieldReportResponse>(
+            sql, new { ReportId = reportId })).ToList();
+
+        if (responses.Count == 0)
+            return responses;
+
+        var responseIds = responses.Select(x => x.Id).ToArray();
+
+        const string attachmentSql = """
+        SELECT
+            id AS Id,
+            response_id AS ResponseId,
+            file_name AS FileName,
+            file_path AS FilePath,
+            content_type AS ContentType,
+            uploaded_at AS UploadedAt
+        FROM public.field_report_response_attachments
+        WHERE response_id = ANY(@ResponseIds)
+        ORDER BY uploaded_at;
+        """;
+
+        var attachments =
+            await connection.QueryAsync<FieldReportResponseAttachment>(
+                attachmentSql,
+                new { ResponseIds = responseIds });
+
+        var attachmentLookup = attachments
+            .GroupBy(x => x.ResponseId)
+            .ToDictionary(x => x.Key, x => x.ToList());
+
+        foreach (var response in responses)
+        {
+            if (attachmentLookup.TryGetValue(
+                response.Id, out var items))
+            {
+                response.Attachments = items;
+            }
+        }
+
+        return responses;
+    }
+
+    public async Task<int> GetResponseCountAsync(int reportId)
+    {
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        return await connection.ExecuteScalarAsync<int>(
+            """
+        SELECT COUNT(*)
+        FROM public.field_report_responses
+        WHERE field_report_id = @ReportId;
+        """,
+            new { ReportId = reportId });
+    }
+}

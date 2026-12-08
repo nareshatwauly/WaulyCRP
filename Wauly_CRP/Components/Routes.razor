@@ -1,0 +1,61 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Routing
+@using Wauly_CRP.Components.Layout
+
+<Router AppAssembly="typeof(Program).Assembly">
+
+    <Found Context="routeData">
+
+        <AuthorizeRouteView RouteData="routeData"
+                            DefaultLayout="typeof(MainLayout)">
+
+            <NotAuthorized Context="authState">
+
+                @if (authState.User.Identity?.IsAuthenticated != true)
+                {
+                    <div class="container mt-5 text-center">
+                        <p>Please sign in to continue.</p>
+
+                        <a href="/login" class="btn btn-primary">
+                            Go to Login
+                        </a>
+                    </div>
+                }
+                else
+                {
+                    <div class="container mt-5 text-center">
+
+                        <h4>Access Denied</h4>
+
+                        <p>You don't have permission to access this module.</p>
+
+                        <a href="/dashboard" class="btn btn-primary">
+                            Go to Dashboard
+                        </a>
+
+                    </div>
+                }
+
+            </NotAuthorized>
+
+        </AuthorizeRouteView>
+
+        <FocusOnNavigate RouteData="routeData"
+                         Selector="h1" />
+
+    </Found>
+
+    <NotFound>
+        <LayoutView Layout="typeof(MainLayout)">
+            <div class="container mt-5 text-center">
+                <h3>Page Not Found</h3>
+                <p>The requested page does not exist.</p>
+
+                <a href="/" class="btn btn-primary">
+                    Go to Home
+                </a>
+            </div>
+        </LayoutView>
+    </NotFound>
+
+</Router>

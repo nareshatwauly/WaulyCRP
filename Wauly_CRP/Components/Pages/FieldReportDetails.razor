@@ -1,0 +1,705 @@
+﻿@page "/field-report/details/{ReportId:int}"
+@* @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "TechTeamOnly")] *@
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "FieldReportView")]
+
+@using Wauly_CRP.Models
+@using Wauly_CRP.Services
+@using FieldReportDetailsModel = Wauly_CRP.Models.FieldReportDetails
+
+@inject FieldReportService FieldReportService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IJSRuntime JS
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@using System.Security.Claims
+@using System.ComponentModel.DataAnnotations
+
+<PageTitle>Field Report Details</PageTitle>
+
+<div class="container-fluid py-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3>Field Report Details</h3>
+            <p class="text-muted mb-0">
+                Detailed information about the reported issue.
+            </p>
+        </div>
+
+        <button class="btn btn-outline-secondary"
+                @onclick="GoBack">
+            Back to Reports
+        </button>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary"></div>
+            <p class="mt-2">Loading report details...</p>
+        </div>
+    }
+    else if (reportDetails == null)
+    {
+        <div class="alert alert-danger">
+            Field report not found.
+        </div>
+    }
+    else
+    {
+        var report = reportDetails.Report;
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger">
+                @errorMessage
+            </div>
+        }
+
+        <!-- Report Information -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Report Information</h5>               
+            </div>
+
+            <div class="card-body">
+                <div class="row">
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Platform</small>
+                        <div class="fw-semibold">
+                            @report.PlatformName
+                        </div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Version</small>
+                        <div class="fw-semibold">
+                            @report.Version
+                        </div>
+                    </div>                    
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Release Type</small>
+                        <div class="fw-semibold">
+                            @report.ReleaseType
+                        </div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Tenant Name</small>
+                        <div class="fw-semibold">
+                            @report.CustomerName
+                        </div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Hardware Model</small>
+                        <div class="fw-semibold">
+                            @DisplayValue(report.HardwareModel)
+                        </div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">SoC Identifier</small>
+                        <div class="fw-semibold">
+                            @DisplayValue(report.SocIdentifier)
+                        </div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Panel Identifier</small>
+                        <div class="fw-semibold">
+                            @DisplayValue(report.PanelIdentifier)
+                        </div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Display Hardware Identifier</small>
+                        <div class="fw-semibold">
+                            @DisplayValue(report.DisplayHardwareIdentifier)
+                        </div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Submitted On</small>
+                        <div class="fw-semibold">
+                            @report.CreatedAt.ToString("dd-MM-yyyy HH:mm tt")
+                        </div>                      
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- Issue Description -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Issue Description</h5>
+            </div>
+
+            <div class="card-body">
+                <div style="white-space: pre-wrap; overflow-wrap: anywhere;">
+                    @report.IssueDescription
+                </div>
+            </div>
+        </div>
+
+        <!-- Attachments -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Screenshots</h5>
+
+                <span class="badge text-dark">
+                    @reportDetails.Attachments.Count
+                </span>
+            </div>
+
+            <div class="card-body">
+                @if (reportDetails.Attachments.Count == 0)
+                {
+                    <p class="text-muted mb-0">
+                        No screenshots attached to this report.
+                    </p>
+                }
+                else
+                {
+                    <div class="row">
+                        @foreach (var attachment in reportDetails.Attachments)
+                        {
+                            <div class="col-md-6 col-lg-4 mb-3">
+                                <div class="border rounded p-3 h-100">
+
+                                    <div class="d-flex align-items-start justify-content-between gap-2">
+                                        <div class="text-break">
+                                            <div class="fw-semibold">
+                                                @attachment.FileName
+                                            </div>
+
+                                            <small class="text-muted">
+                                                Uploaded @attachment.UploadedAt.ToString("dd MMM yyyy hh:mm tt")
+                                            </small>
+                                        </div>
+                                    </div>
+
+                                    <div class="mt-3">
+                                        <a class="btn btn-sm btn-outline-primary"
+                                           href="@GetDownloadUrl(attachment.Id)"
+                                           target="_blank">
+                                            Download Screenshot
+                                        </a>
+                                    </div>
+
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+            <!-- Response Editor - TechTeam only -->
+
+            <AuthorizeView Policy="FieldReportRespond">
+                <Authorized>
+
+                    <div class="card shadow-sm mb-4">
+
+                        <div class="card-header">
+                            <h5 class="mb-0">Respond to Field Report</h5>
+                        </div>
+
+                        <div class="card-body">
+
+                            @if (!string.IsNullOrWhiteSpace(responseMessage))
+                            {
+                                <div class="alert alert-info">
+                                    @responseMessage
+                                </div>
+                            }
+
+                            <div class="mb-3">
+
+                                <label class="form-label fw-semibold">
+                                    Update Issue Status
+                                </label>
+
+                                <InputSelect class="form-select"
+                                             @bind-Value="responseInput.Status">
+
+                                    <option value="In Progress">In Progress</option>
+                                    <option value="Resolved">Resolved</option>
+                                    <option value="Closed">Closed</option>
+
+                                </InputSelect>
+
+                            </div>
+
+                            <div class="mb-3">
+
+                                <label class="form-label fw-semibold">
+                                    Response Comments
+                                </label>
+
+                                <div @ref="editorElement"
+                                     class="field-report-quill"
+                                     style="height:200px;">
+                                </div>
+
+                            </div>
+
+                            <div class="mb-3">
+
+                                <label class="form-label fw-semibold">
+                                    Attach Screenshots
+                                </label>
+
+                                <InputFile OnChange="HandleResponseFiles"
+                                           multiple
+                                           accept="image/png,image/jpeg,image/webp" />
+
+                                @if (responseFiles.Count > 0)
+                                {
+                                    <div class="mt-2">
+                                        @foreach (var file in responseFiles)
+                                        {
+                                            <div class="small text-muted">
+                                                <i class="bi bi-image"></i>
+                                                @file.Name
+                                            </div>
+                                        }
+                                    </div>
+                                }
+
+                            </div>
+
+                            <div class="d-flex justify-content-between">
+
+                                <small class="text-muted">
+                                    @remainingResponses responses remaining
+                                </small>
+
+                                <button type="button"
+                                        class="btn btn-primary"
+                                        @onclick="SubmitResponseAsync"
+                                        disabled="@(!CanSubmitResponse)">
+
+                                    @if (isSubmitting)
+                                    {
+                                        <span>
+                                            <span class="spinner-border spinner-border-sm me-1"
+                                                  role="status"
+                                                  aria-hidden="true">
+                                            </span>
+                                            Submitting...
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span>
+                                            <i class="bi bi-send me-1"></i>
+                                            Submit Response
+                                        </span>
+                                    }
+                                </button>
+
+                            </div>
+
+                        </div>
+                    </div>
+
+                </Authorized>
+            </AuthorizeView>
+
+
+            <!-- Conversation History - Both Teams -->
+
+            <div class="card shadow-sm mb-4">
+
+                <div class="card-header d-flex justify-content-between">
+                    <h5 class="mb-0">Conversation History</h5>
+
+                    <span class="badge bg-primary">
+                        @responseHistory.Count / 10
+                    </span>
+                </div>
+
+                <div class="card-body">
+
+                    @if (responseHistory.Count == 0)
+                    {
+                        <p class="text-muted mb-0">
+                            No responses have been submitted yet.
+                        </p>
+                    }
+                    else
+                    {
+                        @foreach (var response in responseHistory)
+                        {
+                            <div class="border rounded p-3 mb-3">
+
+                                <div class="d-flex justify-content-between">
+
+                                    <strong>@response.RespondedBy</strong>
+
+                                    <small class="text-muted">
+                                        @response.CreatedAt.ToString(
+                                                 "dd MMM yyyy hh:mm tt")
+                                    </small>
+
+                                </div>
+
+                                <div class="mt-2">
+                                    <span class="@GetStatusClass(response.Status)">
+                                        @response.Status
+                                    </span>
+                                </div>
+
+                                <div class="mt-3 response-content">
+                                    @((MarkupString)response.Comments)
+                                </div>
+
+                                @if (response.Attachments.Count > 0)
+                                {
+                                    <div class="mt-3">
+
+                                        <strong>Screenshots</strong>
+
+                                        @foreach (var attachment in response.Attachments)
+                                        {
+                                            <div class="mt-2">
+                                                <a href="@GetResponseDownloadUrl(attachment.Id)"
+                                                   target="_blank">
+                                                    <i class="bi bi-image me-1"></i>
+                                                    @attachment.FileName
+                                                </a>
+                                            </div>
+                                        }
+
+                                    </div>
+                                }
+
+                            </div>
+                        }
+                    }
+
+                </div>
+            </div>
+        </div>     
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int ReportId { get; set; }
+
+    private FieldReportDetailsModel? reportDetails;
+
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private ElementReference editorElement;
+    private IJSObjectReference? editorModule;
+
+    private string editorContent = string.Empty;
+
+    private FieldReportResponseInput responseInput = new();
+
+    private List<FieldReportResponse> responseHistory = new();
+
+    private List<IBrowserFile> responseFiles = new();
+
+    private string responseMessage = string.Empty;
+
+    private bool isSubmitting;
+
+    private int remainingResponses = 10;
+
+    private bool CanSubmitResponse =>
+    !isSubmitting &&
+    remainingResponses > 0 &&
+    !string.IsNullOrWhiteSpace(editorContent) &&
+    editorContent != "<p><br></p>";
+
+    private string selectedStatus = "In Progress";
+
+
+    private List<FieldReportResponse> responses = new();
+
+
+
+    private const int MaxResponsesPerReport = 10;
+
+   
+    private string successMessage = string.Empty;
+
+    private async Task SubmitResponseAsync()
+    {
+        if (isSubmitting)
+            return;
+
+        isSubmitting = true;
+        errorMessage = string.Empty;
+        successMessage = string.Empty;
+
+        try
+        {
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var user = authState.User;
+
+            // Only TechTeam members can respond.
+            if (!user.HasClaim("Team", "TechTeam"))
+            {
+                errorMessage = "You are not authorized to submit a response.";
+                return;
+            }
+
+            if (!user.IsInRole("Team Admin") &&
+                !user.IsInRole("Team Member"))
+            {
+                errorMessage = "You are not authorized to submit a response.";
+                return;
+            }
+
+            var respondedBy =
+                user.Identity?.Name ?? "TechTeam";
+
+            var input = new FieldReportResponseInput
+                {
+                    FieldReportId = ReportId,
+                    Status = selectedStatus,
+                    Comments = editorContent
+                };
+
+            await FieldReportService.SaveResponseAsync(
+                input,
+                respondedBy);
+
+            // Reload conversation history.
+            responses = await FieldReportService
+                .GetResponsesByReportAsync(ReportId);
+
+            remainingResponses = Math.Max(
+                0,
+                MaxResponsesPerReport - responses.Count);
+
+            editorContent = string.Empty;
+            successMessage = "Response submitted successfully.";
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private async Task LoadResponseHistory()
+    {
+        responseHistory =
+            await FieldReportService.GetResponsesByReportAsync(ReportId);
+
+        remainingResponses =
+            Math.Max(0, 10 - responseHistory.Count);
+    }
+
+    private void HandleResponseFiles(InputFileChangeEventArgs e)
+    {
+        responseFiles.Clear();
+
+        foreach (var file in e.GetMultipleFiles(5))
+        {
+            if (file.Size > 5 * 1024 * 1024)
+                continue;
+
+            var allowedTypes = new[]
+            {
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+        };
+
+            if (allowedTypes.Contains(file.ContentType))
+            {
+                responseFiles.Add(file);
+            }
+        }
+    }
+
+    private async Task SubmitResponse()
+    {
+        if (!CanSubmitResponse)
+            return;
+
+        isSubmitting = true;
+        responseMessage = string.Empty;
+
+        try
+        {
+            editorContent =
+                await editorModule!.InvokeAsync<string>(
+                    "getEditorContent");
+
+            // Sanitize editorContent using a trusted HTML sanitizer
+            // before saving or displaying it.
+
+            if (string.IsNullOrWhiteSpace(editorContent) ||
+                editorContent == "<p><br></p>")
+            {
+                responseMessage = "Please enter response comments.";
+                return;
+            }
+
+            var authState =
+                await AuthenticationStateProvider
+                    .GetAuthenticationStateAsync();
+
+            var user = authState.User;
+
+            if (!user.HasClaim("Team", "TechTeam") ||
+                !(user.IsInRole("Team Admin") ||
+                  user.IsInRole("Team Member")))
+            {
+                responseMessage = "You are not authorized to respond.";
+                return;
+            }
+
+            var respondedBy =
+                user.Identity?.Name ??
+                user.FindFirst(ClaimTypes.Name)?.Value ??
+                "TechTeam";
+
+            responseInput.FieldReportId = ReportId;
+            responseInput.Comments = editorContent;
+
+            var responseId =
+                await FieldReportService.SaveResponseAsync(
+                    responseInput,
+                    respondedBy);
+
+            // // Upload selected screenshots against this response.
+            // foreach (var file in responseFiles)
+            // {
+            //     await FieldReportService.UploadResponseAttachmentAsync(
+            //         responseId,
+            //         file);
+            // }
+
+            responseMessage = "Response submitted successfully.";
+
+            responseInput = new FieldReportResponseInput
+                {
+                    FieldReportId = ReportId,
+                    Status = "In Progress"
+                };
+
+            responseFiles.Clear();
+
+            await LoadResponseHistory();
+
+            await editorModule!.InvokeVoidAsync("clearEditor");
+
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            responseMessage = ex.Message;
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private string GetResponseDownloadUrl(int attachmentId)
+    {
+        return $"/download-field-report-response/{attachmentId}";
+    }
+
+    private async Task InitializeResponseEditor()
+    {
+        if (editorModule == null)
+        {
+            editorModule = await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./js/fieldReportEditor.js");
+        }
+
+        await editorModule.InvokeVoidAsync(
+            "initializeEditor", editorElement);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && editorModule == null)
+        {
+            await InitializeResponseEditor();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            reportDetails =
+                await FieldReportService.GetReportDetailsAsync(ReportId);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to load report details: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private string GetDownloadUrl(int attachmentId)
+    {
+        return $"/download-field-report-attachment/{attachmentId}";
+    }
+
+    private static string DisplayValue(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? "-" : value;
+    }
+
+    private void GoBack()
+    {
+        if (reportDetails != null)
+        {
+            Navigation.NavigateTo(
+                $"/field-reports/{reportDetails.Report.ReleaseBuildId}");
+        }
+        else
+        {
+            Navigation.NavigateTo("/dashboard");
+        }
+    }
+
+    private string GetStatusClass(string status)
+    {
+        return status switch
+        {
+            "Open" => "bg-primary",
+            "In Progress" => "bg-warning text-dark",
+            "Resolved" => "bg-success",
+            "Closed" => "bg-secondary",
+            _ => "bg-light text-dark"
+        };
+    }
+    private string GetSeverityClass(string? severity)
+    {
+        return severity switch
+        {
+            "Critical" => "badge bg-danger",
+            "High" => "badge bg-warning text-dark",
+            "Medium" => "badge bg-info text-dark",
+            "Low" => "badge bg-success",
+            _ => "badge bg-secondary"
+        };
+    }
+}

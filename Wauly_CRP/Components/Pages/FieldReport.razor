@@ -1,0 +1,449 @@
+﻿@page "/field-report/new/{BuildId:int}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "OperationTeamOnly")]
+
+@using Microsoft.AspNetCore.Components.Forms
+@using Wauly_CRP.Models
+@using FieldReportModel = Wauly_CRP.Models.FieldReport
+@using Wauly_CRP.Services
+
+@inject FieldReportService FieldReportService
+@inject NavigationManager Navigation
+
+<PageTitle>Submit Field Report</PageTitle>
+
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3>Submit Field Report</h3>
+            <p class="text-muted mb-0">
+                Report an issue observed with a released build.
+            </p>
+        </div>
+
+        <button class="btn btn-outline-secondary"
+                @onclick="GoBack"
+                disabled="@isSubmitting">
+            Back
+        </button>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary"></div>
+            <p class="mt-2">Loading build information...</p>
+        </div>
+    }
+    else if (buildInfo == null)
+    {
+        <div class="alert alert-danger">
+            Build not found.
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">Build Information</h5>
+            </div>
+
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Platform</small>
+                        <div class="fw-semibold">@buildInfo.PlatformName</div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Version</small>
+                        <div class="fw-semibold">@buildInfo.Version</div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Release Type</small>
+                        <div class="fw-semibold">@buildInfo.ReleaseType</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-header">
+                <h5 class="mb-0">Field Report Details</h5>
+            </div>
+
+            <div class="card-body">
+                @if (!string.IsNullOrWhiteSpace(errorMessage))
+                {
+                    <div class="alert alert-danger">
+                        @errorMessage
+                    </div>
+                }
+
+                <EditForm Model="@report"
+                          OnSubmit="@(async (EditContext _) => await SubmitReportAsync())">
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">
+                                Tenant Name <span class="text-danger">*</span>
+                            </label>
+
+                            <InputText class="form-control"
+                                       @bind-Value="report.CustomerName" />
+
+                            @if (submitted && string.IsNullOrWhiteSpace(report.CustomerName))
+                            {
+                                <small class="text-danger">
+                                    Customer name is required.
+                                </small>
+                            }
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Hardware Model</label>
+
+                            <InputText class="form-control"
+                                       @bind-Value="report.HardwareModel"
+                                       placeholder="Enter Model Name" />
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">SoC Identifier</label>
+
+                            <InputText class="form-control"
+                                       @bind-Value="report.SocIdentifier" />
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Panel Identifier</label>
+
+                            <InputText class="form-control"
+                                       @bind-Value="report.PanelIdentifier" />
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Display Hardware Identifier</label>
+
+                            <InputText class="form-control"
+                                       @bind-Value="report.DisplayHardwareIdentifier" />
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">
+                                Severity <span class="text-danger">*</span>
+                            </label>
+
+                            <InputSelect class="form-select"
+                                         @bind-Value="report.Severity">
+                                <option value="">-- Select Severity --</option>
+                                <option value="Critical">Critical</option>
+                                <option value="High">High</option>
+                                <option value="Medium">Medium</option>
+                                <option value="Low">Low</option>
+                            </InputSelect>
+
+                            @if (submitted && string.IsNullOrWhiteSpace(report.Severity))
+                            {
+                                <small class="text-danger">
+                                    Please select severity.
+                                </small>
+                            }
+                        </div>
+
+                        <div class="col-12 mb-3">
+                            <label class="form-label">
+                                Issue Description <span class="text-danger">*</span>
+                            </label>
+
+                            <InputTextArea class="form-control"
+                                           @bind-Value="report.IssueDescription"
+                                           rows="6"
+                                           placeholder="Describe the issue observed..." />
+
+                            @if (submitted && string.IsNullOrWhiteSpace(report.IssueDescription))
+                            {
+                                <small class="text-danger">
+                                    Issue description is required.
+                                </small>
+                            }
+                        </div>
+                    </div>
+
+                    <hr />
+
+                    <div class="mb-3">
+                        <label class="form-label">Screenshots (Optional)</label>
+
+                        <InputFile OnChange="HandleFileSelection"
+                                   accept=".png,.jpg,.jpeg"
+                                   multiple />
+
+                        <div class="form-text">
+                            Maximum 5 screenshots. PNG, JPG, JPEG only.
+                            Maximum file size: 10 MB per file.
+                        </div>
+                    </div>
+
+                    @if (selectedFiles.Count > 0)
+                    {
+                        <div class="mb-4">
+                            <h6>Selected Screenshots</h6>
+
+                            @foreach (var file in selectedFiles)
+                            {
+                                <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2">
+                                    <div>
+                                        <div class="fw-semibold">@file.Name</div>
+                                        <small class="text-muted">
+                                            @FormatFileSize(file.Size)
+                                        </small>
+                                    </div>
+
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-danger"
+                                            @onclick="() => RemoveFile(file)"
+                                            disabled="@isSubmitting">
+                                        Remove
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(fileError))
+                    {
+                        <div class="alert alert-warning">
+                            @fileError
+                        </div>
+                    }
+
+                    <div class="d-flex justify-content-end gap-2">
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                @onclick="GoBack"
+                                disabled="@isSubmitting">
+                            Cancel
+                        </button>
+
+                        <button type="submit"
+                                class="btn btn-primary"
+                                disabled="@isSubmitting">
+                            @if (isSubmitting)
+                            {
+                                <span class="spinner-border spinner-border-sm me-2"></span>
+                                <span>Submitting...</span>
+                            }
+                            else
+                            {
+                                <span>Submit Field Report</span>
+                            }
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int BuildId { get; set; }
+
+    private FieldReportBuildInfo? buildInfo;
+
+    private FieldReportModel report = new();
+
+    private sealed class SelectedAttachment
+    {
+        public string Name { get; set; } = string.Empty;
+        public string ContentType { get; set; } = string.Empty;
+        public byte[] Content { get; set; } = Array.Empty<byte>();
+
+        public long Size => Content.LongLength;
+    }
+
+    private readonly List<SelectedAttachment> selectedFiles = new();
+
+    private bool isLoading = true;
+    private bool isSubmitting;
+    private bool submitted;
+
+    private string? errorMessage;
+    private string? fileError;
+
+    private const int MaxFiles = 5;
+    private const long MaxFileSize = 10 * 1024 * 1024;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            buildInfo = await FieldReportService.GetBuildInfoAsync(BuildId);
+
+            if (buildInfo != null)
+            {
+                report.ReleaseBuildId = buildInfo.BuildId;
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to load build information: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task HandleFileSelection(InputFileChangeEventArgs e)
+    {
+        fileError = null;
+
+        IReadOnlyList<IBrowserFile> incomingFiles;
+
+        try
+        {
+            incomingFiles = e.GetMultipleFiles(MaxFiles);
+        }
+        catch (InvalidOperationException)
+        {
+            fileError = $"Maximum {MaxFiles} screenshots are allowed.";
+            return;
+        }
+
+        foreach (var file in incomingFiles)
+        {
+            if (selectedFiles.Count >= MaxFiles)
+            {
+                fileError = $"Maximum {MaxFiles} screenshots are allowed.";
+                break;
+            }
+
+            var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+
+            if (extension is not ".png" and not ".jpg" and not ".jpeg")
+            {
+                fileError = $"{file.Name}: Only PNG, JPG and JPEG files are allowed.";
+                continue;
+            }
+
+            if (file.Size <= 0)
+            {
+                fileError = $"{file.Name}: The file is empty.";
+                continue;
+            }
+
+            if (file.Size > MaxFileSize)
+            {
+                fileError = $"{file.Name}: File size must not exceed 10 MB.";
+                continue;
+            }
+
+            if (selectedFiles.Any(x =>
+                    string.Equals(x.Name, file.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                fileError = $"{file.Name}: This file is already selected.";
+                continue;
+            }
+
+            try
+            {
+                // Read the browser file immediately while its browser file ID is valid.
+                await using var stream = file.OpenReadStream(MaxFileSize);
+                using var memoryStream = new MemoryStream();
+
+                await stream.CopyToAsync(memoryStream);
+
+                selectedFiles.Add(new SelectedAttachment
+                {
+                    Name = file.Name,
+                    ContentType = file.ContentType,
+                    Content = memoryStream.ToArray()
+                });
+            }
+            catch (Exception ex)
+            {
+                fileError = $"Failed to read {file.Name}: {ex.Message}";
+            }
+        }
+    }
+
+    private void RemoveFile(SelectedAttachment file)
+    {
+        selectedFiles.Remove(file);
+        fileError = null;
+    }
+
+    private async Task SubmitReportAsync()
+    {
+        submitted = true;
+        errorMessage = null;
+
+        if (isSubmitting)
+            return;
+
+        if (buildInfo == null)
+        {
+            errorMessage = "Build information is unavailable.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(report.CustomerName))
+        {
+            errorMessage = "Tenant Name is required.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(report.IssueDescription))
+        {
+            errorMessage = "Issue Description is required.";
+            return;
+        }
+
+        if (selectedFiles.Count > MaxFiles)
+        {
+            errorMessage = $"Maximum {MaxFiles} screenshots are allowed.";
+            return;
+        }
+
+        isSubmitting = true;
+
+        try
+        {
+            var attachments = selectedFiles
+    .Select(file => (
+        Name: file.Name,
+        ContentType: file.ContentType,
+        Content: file.Content))
+    .ToList();
+
+            var reportId = await FieldReportService.CreateReportAsync(
+                report,
+                attachments);
+
+            Navigation.NavigateTo($"/field-report/details/{reportId}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to submit field report: {ex.Message}";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo($"/field-reports/{BuildId}");
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        return bytes switch
+        {
+            >= 1024 * 1024 => $"{bytes / (1024d * 1024d):0.##} MB",
+            >= 1024 => $"{bytes / 1024d:0.##} KB",
+            _ => $"{bytes} bytes"
+        };
+    }
+}

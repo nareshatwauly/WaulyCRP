@@ -1,0 +1,269 @@
+﻿@page "/field-reports/{BuildId:int}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "TechTeamOnly")]
+
+@using Wauly_CRP.Models
+@using FieldReportModel = Wauly_CRP.Models.FieldReport
+@using Wauly_CRP.Services
+@using Microsoft.AspNetCore.Components.Authorization
+
+@inject FieldReportService FieldReportService
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+
+<PageTitle>Field Reports</PageTitle>
+
+<div class="container-fluid py-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3>Field Reports</h3>
+            <p class="text-muted mb-0">
+                Reports submitted for this release build.
+            </p>
+        </div>
+
+        <button class="btn btn-outline-secondary" @onclick="GoBack">
+            Back to Dashboard
+        </button>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary"></div>
+            <p class="mt-2">Loading field reports...</p>
+        </div>
+    }
+    else if (buildInfo == null)
+    {
+        <div class="alert alert-danger">
+            Build not found.
+        </div>
+    }
+    else
+    {
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger">
+                @errorMessage
+            </div>
+        }
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Platform</small>
+                        <div class="fw-semibold">@buildInfo.PlatformName</div>
+                    </div>
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Version</small>
+                        <div class="fw-semibold">@buildInfo.Version</div>
+                    </div>                 
+
+                    <div class="col-md-3 mb-3">
+                        <small class="text-muted">Release Type</small>
+                        <div class="fw-semibold">@buildInfo.ReleaseType</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Submitted Reports</h5>
+
+                <span class="badge bg-primary">
+                    @reports.Count Report(s)
+                </span>
+            </div>
+
+            <div class="card-body">
+
+                @if (reports.Count == 0)
+                {
+                    <div class="text-center py-5">
+                        <h5>No field reports found</h5>
+                        <p class="text-muted">
+                            No reports have been submitted for this build yet.
+                        </p>
+
+                        @if (isOperationTeam)
+                        {
+                            <button class="btn btn-primary"
+                                    @onclick="CreateReport">
+                                Submit Field Report
+                            </button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead class="table-light">
+                                <tr>                              
+                                    <th>Tenant Name</th>
+                                    <th>Hardware Model</th>
+                                    <th>Issue Description</th>
+                                    <th>Screenshots</th>
+                                    <th>Submitted On</th>
+                                    <th>Severity</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                @foreach (var item in reports)
+                                {
+                                    <tr>
+                                        <td>
+                                            @item.CustomerName
+                                        </td>
+
+                                        <td>
+                                            @if (!string.IsNullOrWhiteSpace(item.HardwareModel))
+                                            {
+                                                @item.HardwareModel
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">-</span>
+                                            }
+                                        </td>
+
+                                        <td style="min-width:250px; max-width:400px;">
+                                            <div class="text-truncate"
+                                                 title="@item.IssueDescription">
+                                                @item.IssueDescription
+                                            </div>
+                                        </td>
+
+                                        <td>
+                                            @if (item.AttachmentCount > 0)
+                                            {
+                                                <span class="badge text-dark">
+                                                    @item.AttachmentCount
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted">0</span>
+                                            }
+                                        </td>
+
+                                        <td>
+                                            @item.CreatedAt.ToString("dd-MM-yyyy HH:mm tt")
+                                            <br />                                         
+                                        </td>
+                                        <td>
+                                            <span class="@GetSeverityClass(item.Severity)">
+                                                @item.Severity
+                                            </span>
+                                        </td>
+
+                                        <td>
+                                            <span class="@GetStatusClass(item.Status)">
+                                                @item.Status
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <button class="btn btn-sm btn-outline-primary"
+                                                    @onclick="() => ViewDetails(item.Id)">
+                                                View Details
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int BuildId { get; set; }
+
+    private FieldReportBuildInfo? buildInfo;
+    private List<FieldReportModel> reports = new();
+
+    private bool isLoading = true;
+    private bool isOperationTeam;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var user = authState.User;
+
+            //isOperationTeam = user.IsInRole("OperationTeam");
+
+            isOperationTeam = user.HasClaim("Team", "OperationTeam");
+
+            buildInfo = await FieldReportService.GetBuildInfoAsync(BuildId);
+
+            if (buildInfo != null)
+            {
+                reports = await FieldReportService.GetReportsByBuildAsync(BuildId);
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to load field reports: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ViewDetails(int reportId)
+    {
+        Navigation.NavigateTo($"/field-report/details/{reportId}");
+    }
+
+    private void CreateReport()
+    {
+        Navigation.NavigateTo($"/field-report/new/{BuildId}");
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/dashboard");
+    }
+    private string GetSeverityClass(string? severity)
+    {
+        return severity switch
+        {
+            "Critical" => "badge bg-danger",
+            "High" => "badge bg-warning text-dark",
+            "Medium" => "badge bg-info text-dark",
+            "Low" => "badge bg-success",
+            _ => "badge bg-secondary"
+        };
+    }
+
+    private string GetStatusClass(string? status)
+    {
+        return status switch
+        {
+            "Open" => "badge bg-primary",
+            "In Progress" => "badge bg-warning text-dark",
+            "Resolved" => "badge bg-success",
+            "Closed" => "badge bg-secondary",
+            _ => "badge bg-secondary"
+        };
+    }
+
+}

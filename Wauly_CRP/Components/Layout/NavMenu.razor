@@ -1,0 +1,160 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using Dapper
+@using Wauly_CRP.Data
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject DbConnectionFactory DbConnectionFactory
+
+<nav class="crp-navigation">
+
+    <!-- Dashboard: TechTeam and OperationTeam -->
+    <AuthorizeView Roles="Team Admin,Team Member">
+        <Authorized>
+            @if (AllowedMenuIds.Contains(1))
+            {
+                <div class="crp-nav-item">
+                    <NavLink class="crp-nav-link"
+                             href="dashboard"
+                             Match="NavLinkMatch.All">
+
+                        <span class="bi bi-speedometer2 crp-nav-icon"
+                              aria-hidden="true"></span>
+
+                        <span>Dashboard</span>
+                    </NavLink>
+                </div>
+            }
+        </Authorized>
+    </AuthorizeView>
+
+
+    <!-- Upload Build: TechTeam only -->
+    <AuthorizeView Policy="TechTeamOnly">
+        <Authorized>
+            @if (AllowedMenuIds.Contains(2))
+            {
+                <div class="crp-nav-item">
+                    <NavLink class="crp-nav-link"
+                             href="upload-build"
+                             Match="NavLinkMatch.All">
+
+                        <span class="bi bi-cloud-arrow-up crp-nav-icon"
+                              aria-hidden="true"></span>
+
+                        <span>Upload Build</span>
+                    </NavLink>
+                </div>
+            }
+        </Authorized>
+    </AuthorizeView>
+
+
+    <!-- Roles Management: Team Admin only -->
+    <AuthorizeView Roles="Team Admin">
+        <Authorized>
+            @if (AllowedMenuIds.Contains(5))
+            {
+                <div class="crp-nav-item">
+                    <NavLink class="crp-nav-link"
+                             href="roles"
+                             Match="NavLinkMatch.All">
+
+                        <span class="bi bi-person-badge crp-nav-icon"
+                              aria-hidden="true"></span>
+
+                        <span>Roles Management</span>
+                    </NavLink>
+                </div>
+            }
+        </Authorized>
+    </AuthorizeView>
+
+
+    <!-- User Management: Team Admin only -->
+    <AuthorizeView Roles="Team Admin">
+        <Authorized>
+            @if (AllowedMenuIds.Contains(6))
+            {
+                <div class="crp-nav-item">
+                    <NavLink class="crp-nav-link"
+                             href="users"
+                             Match="NavLinkMatch.All">
+
+                        <span class="bi bi-people crp-nav-icon"
+                              aria-hidden="true"></span>
+
+                        <span>User Management</span>
+                    </NavLink>
+                </div>
+            }
+        </Authorized>
+    </AuthorizeView>
+
+
+    <!-- Platform: Team Team only -->
+    <AuthorizeView Policy="TechTeamOnly">
+        <Authorized>
+            <div class="crp-nav-item">
+                <NavLink class="crp-nav-link"
+                         href="platforms"
+                         Match="NavLinkMatch.All">
+
+                    <span class="bi bi-layers crp-nav-icon"
+                          aria-hidden="true"></span>
+
+                    <span>Platform</span>
+                </NavLink>
+            </div>
+        </Authorized>
+    </AuthorizeView>
+
+    <!-- Download History: Team Admin only -->
+    <AuthorizeView Policy="TechTeamOnly">
+        <Authorized>
+            <div class="crp-nav-item">
+                <NavLink class="crp-nav-link"
+                         href="download-history"
+                         Match="NavLinkMatch.All">
+                    <span class="bi bi-clock-history crp-nav-icon"
+                          aria-hidden="true"></span>
+                    <span>Download History</span>
+                </NavLink>
+            </div>
+        </Authorized>
+    </AuthorizeView>
+
+</nav>
+
+    @code {
+    private HashSet<int> AllowedMenuIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState =
+            await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+        var user = authState.User;
+
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (int.TryParse(userId, out int id))
+            {
+                await using var connection =
+                    await DbConnectionFactory.CreateConnectionAsync();
+
+                const string sql = @"
+                    SELECT menu_id
+                    FROM user_menu_permissions
+                    WHERE user_id = @UserId;
+                    ";
+
+                var menuIds = await connection.QueryAsync<int>(
+                    sql, new { UserId = id });
+
+                AllowedMenuIds = menuIds.ToHashSet();
+            }
+        }
+    }
+}

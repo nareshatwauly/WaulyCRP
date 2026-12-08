@@ -1,0 +1,1584 @@
+/* =========================================
+   Wauly CRP Application Layout
+========================================= */
+
+html,
+body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    margin: 0;
+    background: #f5f7fb;
+    color: #1f2937;
+}
+
+/* Application container */
+
+.crp-app {
+    min-height: 100vh;
+    background: #f5f7fb;
+}
+
+/* Header */
+
+.crp-header {
+    height: 68px;
+    background: #ffffff;
+    border-bottom: 1px solid #e5e7eb;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    box-sizing: border-box;
+}
+
+/* Wauly Brand */
+
+.crp-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+}
+
+.crp-logo {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 10px;
+    background: transparent;
+}
+
+    .crp-logo img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+    }
+
+.crp-brand-text {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    line-height: 1.2;
+}
+
+.crp-brand-name {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #1769aa;
+}
+
+.crp-app-name {
+    font-size: 12px;
+    line-height: 1.2;
+    color: #6b7280;
+}
+
+/* User profile */
+
+.crp-header-right {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.crp-user-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.crp-user-avatar {
+    width: 38px;
+    height: 38px;
+    background: #e8f2fb;
+    color: #1769aa;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+}
+
+.crp-user-details {
+    display: flex;
+    flex-direction: column;
+}
+
+.crp-user-name {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.crp-user-role {
+    font-size: 11px;
+    color: #6b7280;
+}
+
+.crp-logout-button {
+    border: 1px solid #d1d5db;
+    background: #ffffff;
+    color: #374151;
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+    .crp-logout-button:hover {
+        background: #dc3545;
+        border-color: #9ca3af;
+        color: #ffffff;
+    }
+
+/* Main body */
+
+.crp-body {
+    display: flex;
+    min-height: calc(100vh - 68px);
+}
+
+/* Sidebar */
+
+.crp-sidebar {
+    width: 230px;
+    flex-shrink: 0;
+    background: #ffffff;
+    border-right: 1px solid #e5e7eb;
+    padding: 24px 14px;
+    box-sizing: border-box;
+}
+
+.crp-navigation {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.crp-nav-section-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: #9ca3af;
+    letter-spacing: 1px;
+    padding: 0 12px 12px;
+}
+
+.crp-nav-item {
+    display: flex;
+    flex-direction: column;
+}
+
+.crp-nav-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-decoration: none;
+    color: #4b5563;
+    font-size: 14px;
+    font-weight: 500;
+    padding: 11px 12px;
+    border-radius: 8px;
+    transition: all 0.2s ease;
+}
+
+    .crp-nav-link:hover {
+        background: #f3f6fa;
+        color: #1769aa;
+    }
+
+    .crp-nav-link.active {
+        background: #e8f2fb;
+        color: #1769aa;
+        font-weight: 600;
+    }
+
+.crp-nav-icon {
+    width: 22px;
+    text-align: center;
+    font-size: 16px;
+}
+
+/* Content area */
+
+.crp-main {
+    flex: 1;
+    min-width: 0;
+    padding: 28px;
+    box-sizing: border-box;
+}
+
+.crp-content {
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+}
+
+/* Blazor error UI */
+
+#blazor-error-ui {
+    display: none;
+}
+
+/* Responsive layout */
+
+@media (max-width: 768px) {
+    .crp-header {
+        padding: 0 14px;
+    }
+
+    .crp-app-name {
+        display: none;
+    }
+
+    .crp-sidebar {
+        width: 180px;
+        padding: 16px 8px;
+    }
+
+    .crp-main {
+        padding: 16px;
+    }
+
+    .crp-user-details {
+        display: none;
+    }
+
+    .crp-header-right {
+        gap: 10px;
+    }
+}
+
+@media (max-width: 520px) {
+    .crp-body {
+        flex-direction: column;
+    }
+
+    .crp-sidebar {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid #e5e7eb;
+        padding: 10px;
+    }
+
+    .crp-navigation {
+        flex-direction: row;
+    }
+
+    .crp-nav-section-title {
+        display: none;
+    }
+
+    .crp-nav-link {
+        flex: 1;
+        justify-content: center;
+    }
+
+    .crp-main {
+        padding: 14px;
+    }
+}
+
+/* Login layout - no sidebar */
+
+.crp-login-layout {
+    min-height: 100vh;
+    background: #f4f7fb;
+}
+
+    .crp-login-layout .crp-header {
+        height: 68px;
+        min-height: 68px;
+        background: #ffffff;
+        border-bottom: 1px solid #e1e6ed;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 28px;
+        box-sizing: border-box;
+    }
+
+.crp-login-main {
+    min-height: calc(100vh - 68px);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+    background: #f4f7fb;
+    box-sizing: border-box;
+}
+
+    .crp-login-main .login-container {
+        width: 100%;
+        max-width: 420px;
+    }
+
+/* Ensure login page does not inherit sidebar spacing */
+
+.crp-login-layout .crp-sidebar {
+    display: none !important;
+}
+
+/* Responsive login header */
+
+@media (max-width: 520px) {
+    .crp-header,
+    .crp-login-layout .crp-header {
+        padding-left: 14px;
+        padding-right: 14px;
+    }
+
+    .crp-brand {
+        gap: 10px;
+    }
+
+    .crp-logo {
+        width: 38px;
+        height: 38px;
+    }
+
+    .crp-brand-name {
+        font-size: 16px;
+    }
+
+    .crp-app-name {
+        font-size: 11px;
+    }
+}
+
+/* ==============================
+   Latest Builds
+============================== */
+
+.latest-builds-section {
+    border: 1px solid #dce3ed;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.latest-builds-header {
+    background: linear-gradient(90deg, #1c376b, #17345f);
+    color: #ffffff;
+    padding: 10px 16px;
+    font-weight: 600;
+}
+
+    .latest-builds-header h5 {
+        font-size: 15px;
+        font-weight: 600;
+    }
+
+.latest-builds-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px;
+}
+
+.latest-build-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 140px;
+    padding: 12px 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    text-align: center;
+}
+
+.latest-build-icon {
+    font-size: 30px;
+    margin-bottom: 4px;
+}
+
+.latest-build-platform {
+    font-size: 13px;
+    font-weight: 700;
+    color: #202b3c;
+}
+
+.latest-build-version {
+    font-size: 11px;
+    color: #4b5563;
+    margin-top: 3px;
+    margin-bottom: 10px;
+}
+
+.latest-build-download-btn {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-decoration: none;
+    color: #ffffff;
+    transition: opacity 0.2s ease;
+}
+
+    .latest-build-download-btn:hover {
+        color: #ffffff;
+        opacity: 0.88;
+    }
+
+/* Android */
+
+.latest-build-card.android {
+    background: #e7f7eb;
+    border-color: #d2efdb;
+}
+
+.android .latest-build-icon {
+    color: #3d9b46;
+}
+
+.android-button {
+    background: #198b3c;
+}
+
+/* LG webOS */
+
+.latest-build-card.webos {
+    background: #fbe8ee;
+    border-color: #f4d7e2;
+}
+
+.webos .latest-build-icon {
+    color: #c2185b;
+}
+
+.webos-button {
+    background: #c2185b;
+}
+
+/* Samsung Tizen */
+
+.latest-build-card.tizen {
+    background: #e8efff;
+    border-color: #d5e1fa;
+}
+
+.tizen .latest-build-icon {
+    color: #174ea6;
+}
+
+.tizen-button {
+    background: #0755c9;
+}
+
+/* Windows */
+
+.latest-build-card.windows {
+    background: #f0eaff;
+    border-color: #e1d6fa;
+}
+
+.windows .latest-build-icon {
+    color: #0875dc;
+}
+
+.windows-button {
+    background: #5133b8;
+}
+
+/* Other platforms */
+
+.latest-build-card.default {
+    background: #f3f4f6;
+    border-color: #e5e7eb;
+}
+
+.default .latest-build-icon {
+    color: #6b7280;
+}
+
+.default-button {
+    background: #6b7280;
+}
+
+/* Build History */
+
+.build-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+    .build-history-header h5 {
+        font-size: 17px;
+        font-weight: 600;
+    }
+
+/* Responsive */
+
+@media (max-width: 992px) {
+    .latest-builds-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 576px) {
+    .latest-builds-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .latest-build-card {
+        min-height: 130px;
+    }
+}
+
+.crp-nav-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.crp-nav-icon {
+    font-size: 18px;
+    width: 22px;
+    text-align: center;
+}
+
+.platform-logo {
+    display: block;
+    object-fit: contain;
+    margin: 0 auto;
+}
+
+.lg-webos-logo {
+    width: 75px;
+    height: 45px;
+}
+
+.samsung-tizen-logo {
+    width: 95px;
+    height: 45px;
+}
+
+/* Dashboard empty state */
+.dashboard-empty-state {
+    min-height: 420px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 30px 20px;
+    text-align: center;
+}
+
+/* Illustration area */
+.empty-state-illustration {
+    position: relative;
+    width: 380px;
+    max-width: 100%;
+    height: 230px;
+    margin-bottom: 15px;
+}
+
+/* Platform logos */
+.empty-platform-logo {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+    .empty-platform-logo img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+
+/* Windows - upper left */
+.empty-windows {
+    top: 8px;
+    left: 25px;
+    width: 50px;
+    height: 50px;
+    color: #0d9fe8;
+    font-size: 48px;
+}
+
+/* LG webOS - upper right */
+.empty-webos {
+    top: 15px;
+    right: -25px;
+    width: 110px;
+    height: 45px;
+}
+
+/* Samsung Tizen - lower left */
+.empty-tizen {
+    bottom: 25px;
+    left: 20px;
+    width: 58px;
+    height: 58px;
+}
+
+/* Android - lower right */
+.empty-android {
+    bottom: 25px;
+    right: 15px;
+    width: 65px;
+    height: 65px;
+    color: #a4c639;
+    font-size: 60px;
+}
+
+/* TV illustration */
+.empty-tv {
+    position: absolute;
+    width: 205px;
+    top: 50px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1;
+}
+
+.tv-frame {
+    background: #6d626f;
+    padding: 12px;
+    border-radius: 10px;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.08);
+}
+
+.tv-screen {
+    position: relative;
+    height: 112px;
+    background: #cfe7ff;
+    border: 6px solid #9b8ba6;
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+/* Sun */
+.tv-sun {
+    position: absolute;
+    width: 23px;
+    height: 23px;
+    background: #ffffff;
+    border-radius: 50%;
+    top: 15px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+}
+
+/* Landscape illustration */
+.tv-mountain {
+    position: absolute;
+    bottom: 0;
+    width: 150px;
+    height: 75px;
+    border-radius: 50% 50% 0 0;
+}
+
+.tv-mountain-back {
+    background: #70d1a5;
+    right: -25px;
+    bottom: -10px;
+    transform: rotate(-15deg);
+}
+
+.tv-mountain-front {
+    background: #92e29a;
+    left: -25px;
+    bottom: -15px;
+    transform: rotate(15deg);
+}
+
+/* TV bottom and stand */
+.tv-bottom {
+    position: relative;
+    height: 22px;
+    background: #5e5361;
+    margin: 0 10px;
+    border-radius: 0 0 5px 5px;
+}
+
+.tv-stand {
+    width: 65px;
+    height: 10px;
+    background: #6d626f;
+    margin: auto;
+    position: relative;
+    top: 22px;
+    border-radius: 0 0 5px 5px;
+}
+
+/* Empty state message */
+.empty-state-message h5 {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    color: #343a40;
+}
+
+.empty-state-message p {
+    font-size: 13px;
+    color: #6c757d;
+    margin-bottom: 8px;
+}
+
+.empty-state-link {
+    display: inline-block;
+    color: #4f46e5;
+    font-size: 13px;
+    text-decoration: none;
+    font-weight: 500;
+}
+
+    .empty-state-link:hover {
+        text-decoration: underline;
+        color: #3730a3;
+    }
+
+/* Responsive */
+@media (max-width: 576px) {
+    .dashboard-empty-state {
+        min-height: 350px;
+        padding: 20px 10px;
+    }
+
+    .empty-state-illustration {
+        transform: scale(0.85);
+        transform-origin: center;
+        margin-bottom: 0;
+    }
+}
+
+/* Build History Scroll Container */
+.build-history-scroll {
+    height: 450px;
+    overflow-y: auto;
+    overflow-x: auto;
+    position: relative;
+    display: block;
+    width: 100%;
+}
+
+    /* Build History Table */
+    .build-history-scroll table {
+        width: 100%;
+        margin-bottom: 0;
+    }
+
+    /* Build History - Sticky Header */
+    .build-history-scroll thead {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+    }
+
+        .build-history-scroll thead th {
+            position: sticky;
+            top: 0;
+            z-index: 21;
+            background-color: #1c376b !important;
+            color: #ffffff !important;
+            border-color: #17345f !important;
+            white-space: nowrap;
+            /* Prevent rows from visually passing underneath */
+            background-clip: padding-box;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+        }
+
+    /* Scrollbar */
+    .build-history-scroll::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+    }
+
+    .build-history-scroll::-webkit-scrollbar-thumb {
+        background: #9ca3af;
+        border-radius: 4px;
+    }
+
+        .build-history-scroll::-webkit-scrollbar-thumb:hover {
+            background: #6b7280;
+        }
+
+
+.build-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px 5px;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.pagination-info {
+    font-size: 13px;
+    color: #6c757d;
+}
+
+.build-pagination .page-link {
+    color: #0d6efd;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.build-pagination .page-item.active .page-link {
+    background-color: #0d6efd;
+    border-color: #0d6efd;
+    color: white;
+}
+
+.build-pagination .page-item.disabled .page-link {
+    cursor: not-allowed;
+}
+
+/* Main page */
+
+.roles-page {
+    padding: 20px;
+    background: #ffffff;
+    min-height: calc(100vh - 60px);
+}
+
+.roles-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 25px;
+}
+
+.breadcrumb {
+    font-size: 12px;
+    color: #777;
+    margin-bottom: 18px;
+}
+
+    .breadcrumb span {
+        margin: 0 7px;
+    }
+
+.roles-header h3 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0;
+    color: #252525;
+}
+
+.roles-header p {
+    font-size: 12px;
+    color: #999;
+    margin-top: 4px;
+}
+
+.btn-add-role {
+    background: #1769e0;
+    color: white;
+    border: none;
+    padding: 9px 15px;
+    border-radius: 5px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+    .btn-add-role:hover,
+    .btn-save:hover {
+        background: #0956c5;
+    }
+
+    .btn-add-role span {
+        font-size: 18px;
+        margin-right: 5px;
+    }
+
+
+/* Role Cards */
+
+.roles-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 320px));
+    gap: 18px;
+}
+
+.role-card {
+    border: 1px solid #eeeeee;
+    border-radius: 7px;
+    padding: 16px;
+    background: white;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+    transition: box-shadow 0.2s;
+}
+
+    .role-card:hover {
+        box-shadow: 0 4px 14px rgba(0,0,0,0.09);
+    }
+
+.role-card-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.role-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    flex-shrink: 0;
+}
+
+.admin-icon {
+    background: #e6f8ed;
+    color: #20a65a;
+}
+
+.user-icon {
+    background: #e7f3ff;
+    color: #2678c9;
+}
+
+.role-title {
+    flex: 1;
+    min-width: 0;
+}
+
+    .role-title h5 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0;
+        color: #333;
+    }
+
+.default-label,
+.custom-label {
+    font-size: 10px;
+    color: #888;
+    display: block;
+    margin-top: 3px;
+}
+
+.role-actions {
+    display: flex;
+    gap: 5px;
+}
+
+.action-btn {
+    background: transparent;
+    border: none;
+    color: #777;
+    cursor: pointer;
+    font-size: 18px;
+    padding: 3px 5px;
+}
+
+    .action-btn:hover {
+        color: #1769e0;
+    }
+
+.role-description {
+    font-size: 12px;
+    color: #888;
+    line-height: 1.6;
+    margin-top: 15px;
+    min-height: 38px;
+}
+
+.role-card-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 15px;
+    padding-top: 10px;
+    border-top: 1px solid #f3f3f3;
+}
+
+.role-status {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+    .role-status.active {
+        color: #1b9d59;
+    }
+
+    .role-status.inactive {
+        color: #dc5555;
+    }
+
+.role-date {
+    font-size: 10px;
+    color: #999;
+}
+
+.empty-roles {
+    color: #888;
+    font-size: 14px;
+    padding: 30px;
+}
+
+
+/* Drawer backdrop */
+
+.drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 1040;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+    .drawer-backdrop.show {
+        opacity: 1;
+        visibility: visible;
+    }
+
+
+/* Right side drawer */
+
+/* Right Side Drawer */
+
+.role-drawer,
+.platform-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 450px;
+    max-width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    box-sizing: border-box;
+    background: #ffffff;
+    z-index: 1050;
+    display: flex;
+    flex-direction: column;
+    box-shadow: -5px 0 20px rgba(0,0,0,0.12);
+    transform: translateX(100%);
+    transition: transform 0.3s ease-in-out;
+    overflow: hidden;
+}
+
+    .role-drawer.open,
+    .platform-drawer.open {
+        transform: translateX(0);
+    }
+
+
+/* Drawer header */
+
+.drawer-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 22px;
+    border-bottom: 1px solid #eeeeee;
+}
+
+    .drawer-header h4 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0;
+    }
+
+    .drawer-header p {
+        font-size: 12px;
+        color: #999;
+        margin: 5px 0 0;
+    }
+
+.drawer-close {
+    border: none;
+    background: transparent;
+    font-size: 28px;
+    color: #777;
+    cursor: pointer;
+}
+
+
+/* Drawer body */
+
+.drawer-body {
+    padding: 25px;
+    flex: 1;
+    overflow-y: auto;
+}
+
+.form-group {
+    margin-bottom: 22px;
+}
+
+    .form-group label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        color: #444;
+        margin-bottom: 8px;
+    }
+
+        .form-group label span {
+            color: red;
+        }
+
+.form-control {
+    width: 100%;
+    border: 1px solid #dddddd;
+    border-radius: 5px;
+    padding: 11px 12px;
+    font-size: 13px;
+    outline: none;
+    box-sizing: border-box;
+}
+
+    .form-control:focus {
+        border-color: #1769e0;
+        box-shadow: 0 0 0 2px rgba(23,105,224,0.08);
+    }
+
+.validation-error {
+    color: #dc3545;
+    font-size: 11px;
+    margin-top: 5px;
+    display: block;
+}
+
+
+/* Status toggle */
+
+.status-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: #555;
+}
+
+.switch {
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 22px;
+    margin: 0 !important;
+}
+
+    .switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+    }
+
+.slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background: #ccc;
+    transition: .3s;
+    border-radius: 20px;
+}
+
+    .slider:before {
+        position: absolute;
+        content: "";
+        height: 16px;
+        width: 16px;
+        left: 3px;
+        bottom: 3px;
+        background: white;
+        transition: .3s;
+        border-radius: 50%;
+    }
+
+.switch input:checked + .slider {
+    background: #1769e0;
+}
+
+    .switch input:checked + .slider:before {
+        transform: translateX(18px);
+    }
+
+
+/* Drawer footer */
+
+.drawer-footer {
+    padding: 18px 22px;
+    border-top: 1px solid #eeeeee;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    background: white;
+}
+
+.btn-cancel,
+.btn-save {
+    padding: 10px 20px;
+    border-radius: 5px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.btn-cancel {
+    background: white;
+    border: 1px solid #ddd;
+    color: #555;
+}
+
+.btn-save {
+    background: #1769e0;
+    border: 1px solid #1769e0;
+    color: white;
+}
+
+    .btn-save:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+
+/* Mobile */
+
+@media (max-width: 576px) {
+    .roles-page {
+        padding: 12px;
+    }
+
+    .roles-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .role-drawer {
+        width: 100%;
+    }
+
+    .roles-header {
+        align-items: flex-start;
+        gap: 12px;
+    }
+}
+
+/* Users Page */
+
+.users-search {
+    max-width: 350px;
+    margin: 20px 0;
+}
+
+.users-table-container {
+    width: 100%;
+    overflow-x: auto;
+    background: #fff;
+    border: 1px solid #eee;
+    border-radius: 7px;
+}
+
+.users-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+    .users-table th {
+        background: #f8f9fb;
+        color: #666;
+        font-weight: 600;
+        text-align: left;
+        padding: 14px;
+        border-bottom: 1px solid #eee;
+        white-space: nowrap;
+    }
+
+    .users-table td {
+        padding: 14px;
+        border-bottom: 1px solid #f1f1f1;
+        color: #555;
+        vertical-align: middle;
+    }
+
+    .users-table tbody tr:hover {
+        background: #fafcff;
+    }
+
+.user-name {
+    font-weight: 600;
+    color: #333;
+}
+
+.user-email {
+    font-size: 11px;
+    color: #999;
+    margin-top: 4px;
+}
+
+.user-role {
+    background: #e7f3ff;
+    color: #2678c9;
+    padding: 5px 9px;
+    border-radius: 4px;
+    font-size: 11px;
+}
+
+.user-status,
+.invitation-status {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+    .user-status.active,
+    .invitation-status.accepted {
+        color: #1b9d59;
+    }
+
+    .user-status.inactive,
+    .invitation-status.expired {
+        color: #dc5555;
+    }
+
+    .invitation-status.pending {
+        color: #d18b19;
+    }
+
+.empty-users {
+    text-align: center;
+    padding: 30px !important;
+    color: #888 !important;
+}
+
+@media (max-width: 576px) {
+    .users-search {
+        max-width: 100%;
+    }
+
+    .users-table {
+        min-width: 750px;
+    }
+}
+
+.set-password-container {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f4f6fb;
+    padding: 25px;
+}
+
+.set-password-card {
+    width: 100%;
+    max-width: 450px;
+    background: #fff;
+    padding: 40px;
+    border-radius: 12px;
+    box-shadow: 0 5px 25px rgba(0,0,0,0.08);
+}
+
+.set-password-logo {
+    text-align: center;
+    margin-bottom: 30px;
+    color: #2563eb;
+}
+
+    .set-password-logo h3 {
+        font-weight: 700;
+    }
+
+.set-password-card h3 {
+    font-weight: 600;
+    margin-bottom: 10px;
+}
+
+.set-password-card .form-control {
+    height: 45px;
+    border-radius: 6px;
+}
+
+.set-password-card label {
+    font-weight: 500;
+    margin-bottom: 8px;
+}
+
+.password-hint {
+    font-size: 12px;
+    color: #6b7280;
+}
+
+.set-password-card .btn-primary {
+    height: 46px;
+    font-weight: 600;
+    border-radius: 6px;
+}
+
+.invalid-invitation-icon {
+    width: 55px;
+    height: 55px;
+    border-radius: 50%;
+    background: #fee2e2;
+    color: #dc2626;
+    font-size: 32px;
+    margin: 0 auto 20px;
+}
+
+.crp-user-details {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.crp-user-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #333;
+}
+
+.crp-user-role {
+    font-size: 12px;
+    color: #666;
+}
+
+.crp-user-last-login {
+    font-size: 10px;
+    color: #888;
+    margin-top: 3px;
+}
+
+.platform-search {
+    width: 280px;
+}
+
+    .platform-search .input-group-text {
+        background: #fff;
+        color: #64748b;
+        border-right: none;
+    }
+
+    .platform-search .form-control {
+        border-left: none;
+        box-shadow: none;
+    }
+
+        .platform-search .form-control:focus {
+            border-color: #ced4da;
+        }
+
+
+/* =========================================
+   Platform Management Page
+========================================= */
+
+.platforms-page {
+    padding: 20px;
+    background: #ffffff;
+    min-height: calc(100vh - 124px);
+    border-radius: 8px;
+}
+
+.platforms-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 22px;
+}
+
+    .platforms-header h3 {
+        font-size: 20px;
+        font-weight: 600;
+        margin: 0;
+        color: #252525;
+    }
+
+    .platforms-header p {
+        font-size: 12px;
+        color: #888;
+        margin-top: 4px;
+        margin-bottom: 0;
+    }
+
+.btn-add-platform {
+    background: #1769e0;
+    color: #ffffff;
+    border: none;
+    padding: 9px 15px;
+    border-radius: 5px;
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+    .btn-add-platform:hover {
+        background: #0956c5;
+    }
+
+.platforms-table-container {
+    width: 100%;
+    overflow-x: auto;
+    background: #ffffff;
+    border: 1px solid #eeeeee;
+    border-radius: 7px;
+}
+
+.platforms-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+    .platforms-table th {
+        background: #f8f9fb;
+        color: #666;
+        font-weight: 600;
+        text-align: left;
+        padding: 14px;
+        border-bottom: 1px solid #eee;
+        white-space: nowrap;
+    }
+
+    .platforms-table td {
+        padding: 14px;
+        border-bottom: 1px solid #f1f1f1;
+        color: #444;
+        vertical-align: middle;
+    }
+
+    .platforms-table tbody tr:hover {
+        background: #fafcff;
+    }
+
+.platform-status {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+    .platform-status.active {
+        color: #1b9d59;
+    }
+
+    .platform-status.inactive {
+        color: #dc5555;
+    }
+
+@media (max-width: 576px) {
+    .platforms-page {
+        padding: 12px;
+    }
+
+    .platforms-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+    }
+
+    .platforms-table {
+        min-width: 600px;
+    }
+}
