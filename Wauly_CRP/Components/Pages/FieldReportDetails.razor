@@ -1,6 +1,6 @@
 ﻿@page "/field-report/details/{ReportId:int}"
 @* @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "TechTeamOnly")] *@
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "FieldReportView")]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "FieldReportRespond")]
 
 @using Wauly_CRP.Models
 @using Wauly_CRP.Services
@@ -14,6 +14,7 @@
 @using Microsoft.JSInterop
 @using System.Security.Claims
 @using System.ComponentModel.DataAnnotations
+
 
 <PageTitle>Field Report Details</PageTitle>
 
@@ -205,7 +206,16 @@
                     <div class="card shadow-sm mb-4">
 
                         <div class="card-header">
-                            <h5 class="mb-0">Respond to Field Report</h5>
+                            <h5 class="mb-0">
+                                @if (isOperationsTeam)
+                                {
+                                    <span>Reply to Tech Team</span>
+                                }
+                                else
+                                {
+                                    <span>Respond to Field Report</span>
+                                }
+                            </h5>
                         </div>
 
                         <div class="card-body">
@@ -319,61 +329,101 @@
                     <h5 class="mb-0">Conversation History</h5>
 
                     <span class="badge bg-primary">
-                        @responseHistory.Count / 10
+                        @responseHistory.Count / @MaxResponsesPerReport
                     </span>
                 </div>
 
                 <div class="card-body">
 
-                    @if (responseHistory.Count == 0)
+                    @if (isLoading)
                     {
-                        <p class="text-muted mb-0">
-                            No responses have been submitted yet.
-                        </p>
+                        <div class="text-center p-3">
+                            <span class="spinner-border spinner-border-sm"></span>
+                            Loading conversation history...
+                        </div>
+                    }
+                    else if (responseHistory.Count == 0)
+                    {
+                        <div class="text-muted text-center p-3">
+                            No responses available yet.
+                        </div>
                     }
                     else
                     {
                         @foreach (var response in responseHistory)
                         {
-                            <div class="border rounded p-3 mb-3">
+                           @*  <div class="border rounded p-3 mb-3">
 
                                 <div class="d-flex justify-content-between">
+                                    <strong>@response.RespondedBy</strong>
+                                    <small class="text-muted">
+                                        @response.CreatedAt
+                                    </small>
+                                </div>
+
+                                <div class="mt-2">
+                                    @((MarkupString)response.Comments)
+                                </div>
+
+                            </div> *@
+
+                            <div class="border rounded p-3 mb-3">
+
+                                <!-- Response Header -->
+                                <div class="d-flex justify-content-between align-items-center">
 
                                     <strong>@response.RespondedBy</strong>
 
                                     <small class="text-muted">
-                                        @response.CreatedAt.ToString(
-                                                 "dd MMM yyyy hh:mm tt")
+                                        @response.CreatedAt.ToString("dd MMM yyyy, hh:mm tt")
                                     </small>
 
                                 </div>
 
+                                <!-- Response Comments -->
                                 <div class="mt-2">
-                                    <span class="@GetStatusClass(response.Status)">
-                                        @response.Status
-                                    </span>
-                                </div>
-
-                                <div class="mt-3 response-content">
                                     @((MarkupString)response.Comments)
                                 </div>
 
-                                @if (response.Attachments.Count > 0)
+                                <!-- Response Attachments -->
+                                @if (response.Attachments != null &&
+                               response.Attachments.Any())
                                 {
                                     <div class="mt-3">
 
-                                        <strong>Screenshots</strong>
+                                        <div class="fw-semibold mb-2">
+                                            <i class="bi bi-paperclip me-1"></i>
+                                            Attachments (@response.Attachments.Count)
+                                        </div>
 
-                                        @foreach (var attachment in response.Attachments)
-                                        {
-                                            <div class="mt-2">
-                                                <a href="@GetResponseDownloadUrl(attachment.Id)"
-                                                   target="_blank">
-                                                    <i class="bi bi-image me-1"></i>
-                                                    @attachment.FileName
-                                                </a>
-                                            </div>
-                                        }
+                                        <div class="d-flex flex-wrap gap-3">
+
+                                            @foreach (var attachment in response.Attachments)
+                                            {
+                                                <div style="width:150px;">
+
+                                                    <a href="@GetResponseImageUrl(attachment.Id)"
+                                                       target="_blank">
+
+                                                        <img src="@GetResponseImageUrl(attachment.Id)"
+                                                             alt="@attachment.FileName"
+                                                             class="img-thumbnail"
+                                                             style="width:150px;
+                                            height:110px;
+                                            object-fit:cover;
+                                            cursor:pointer;" />
+
+                                                    </a>
+
+                                                    <div class="small text-muted text-truncate mt-1"
+                                                         title="@attachment.FileName">
+                                                        @attachment.FileName
+                                                    </div>
+
+                                                </div>
+                                            }
+
+                                        </div>
 
                                     </div>
                                 }
@@ -414,11 +464,22 @@
 
     private int remainingResponses = 10;
 
+    private bool isOperationsTeam =>
+    AuthenticationStateProvider
+        .GetType() != null &&
+    currentTeam == "OperationTeam";
+
+    private string currentTeam = string.Empty;
+
+    // private bool CanSubmitResponse =>
+    // !isSubmitting &&
+    // remainingResponses > 0 &&
+    // !string.IsNullOrWhiteSpace(editorContent) &&
+    // editorContent != "<p><br></p>";
+
     private bool CanSubmitResponse =>
     !isSubmitting &&
-    remainingResponses > 0 &&
-    !string.IsNullOrWhiteSpace(editorContent) &&
-    editorContent != "<p><br></p>";
+    remainingResponses > 0;
 
     private string selectedStatus = "In Progress";
 
@@ -429,8 +490,13 @@
 
     private const int MaxResponsesPerReport = 10;
 
-   
+
     private string successMessage = string.Empty;
+
+    private string GetResponseImageUrl(int attachmentId)
+    {
+        return $"/view-field-report-response-attachment/{attachmentId}";
+    }
 
     private async Task SubmitResponseAsync()
     {
@@ -439,17 +505,34 @@
 
         isSubmitting = true;
         errorMessage = string.Empty;
-        successMessage = string.Empty;
+        responseMessage = string.Empty;
 
         try
         {
+            editorContent = await editorModule!.InvokeAsync<string>(
+                "getEditorContent");
+
+            if (string.IsNullOrWhiteSpace(editorContent) ||
+                editorContent == "<p><br></p>" ||
+                editorContent == "<p></p>")
+            {
+                responseMessage = "Please enter response comments.";
+                return;
+            }
+
+            if (remainingResponses <= 0)
+            {
+                responseMessage = "Maximum response limit reached.";
+                return;
+            }
+
             var authState =
                 await AuthenticationStateProvider.GetAuthenticationStateAsync();
 
             var user = authState.User;
+            var team = user.FindFirst("Team")?.Value;
 
-            // Only TechTeam members can respond.
-            if (!user.HasClaim("Team", "TechTeam"))
+            if (team != "TechTeam" && team != "OperationTeam")
             {
                 errorMessage = "You are not authorized to submit a response.";
                 return;
@@ -462,34 +545,51 @@
                 return;
             }
 
-            var respondedBy =
-                user.Identity?.Name ?? "TechTeam";
+            var displayName =
+                user.Identity?.Name ??
+                user.FindFirst(ClaimTypes.Name)?.Value ??
+                "Unknown User";
 
-            var input = new FieldReportResponseInput
-                {
-                    FieldReportId = ReportId,
-                    Status = selectedStatus,
-                    Comments = editorContent
-                };
+            var respondedBy = $"{team} - {displayName}";
 
-            await FieldReportService.SaveResponseAsync(
-                input,
-                respondedBy);
+            responseInput.FieldReportId = ReportId;
+            responseInput.Comments = editorContent;
 
-            // Reload conversation history.
-            responses = await FieldReportService
-                .GetResponsesByReportAsync(ReportId);
+            // Save response and obtain generated response ID
+            var responseId =
+                await FieldReportService.SaveResponseAsync(
+                    responseInput,
+                    respondedBy);
 
-            remainingResponses = Math.Max(
-                0,
-                MaxResponsesPerReport - responses.Count);
+            // Upload selected attachments
+            foreach (var file in responseFiles)
+            {
+                await FieldReportService.UploadResponseAttachmentAsync(
+                    responseId,
+                    file);
+            }
+
+            // Clear editor and attachments
+            await editorModule.InvokeVoidAsync("clearEditor");
 
             editorContent = string.Empty;
-            successMessage = "Response submitted successfully.";
+            responseFiles.Clear();
+
+            responseInput = new FieldReportResponseInput
+                {
+                    FieldReportId = ReportId,
+                    Status = "In Progress"
+                };
+
+            await LoadResponseHistory();
+
+            responseMessage = "Response submitted successfully.";
+
+            await InvokeAsync(StateHasChanged);
         }
         catch (Exception ex)
         {
-            errorMessage = ex.Message;
+            errorMessage = $"Failed to submit response: {ex.Message}";
         }
         finally
         {
@@ -497,13 +597,123 @@
         }
     }
 
+    // private async Task SubmitResponseAsync()
+    // {
+    //     if (isSubmitting)
+    //         return;
+
+    //     isSubmitting = true;
+    //     errorMessage = string.Empty;
+    //     responseMessage = string.Empty;
+
+    //     try
+    //     {
+    //         // Get the latest content directly from Quill editor
+    //         editorContent = await editorModule!.InvokeAsync<string>(
+    //             "getEditorContent");
+
+    //         // Validate response comments
+    //         if (string.IsNullOrWhiteSpace(editorContent) ||
+    //             editorContent == "<p><br></p>" ||
+    //             editorContent == "<p></p>")
+    //         {
+    //             responseMessage = "Please enter response comments.";
+    //             return;
+    //         }
+
+    //         // Check response limit
+    //         if (remainingResponses <= 0)
+    //         {
+    //             responseMessage = "Maximum response limit reached.";
+    //             return;
+    //         }
+
+    //         var authState =
+    //             await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+    //         var user = authState.User;
+
+    //         // Authorization check
+    //         var team = user.FindFirst("Team")?.Value;
+
+    //         if (team != "TechTeam" && team != "OperationTeam")
+    //         {
+    //             errorMessage = "You are not authorized to submit a response.";
+    //             return;
+    //         }
+
+    //         if (!user.IsInRole("Team Admin") &&
+    //             !user.IsInRole("Team Member"))
+    //         {
+    //             errorMessage = "You are not authorized to submit a response.";
+    //             return;
+    //         }
+    //         var displayName =
+    //                             user.Identity?.Name ??
+    //                             user.FindFirst(ClaimTypes.Name)?.Value ??
+    //                             "Unknown User";
+
+    //         var respondedBy = $"{team} - {displayName}";
+
+
+    //         // Prepare response
+    //         responseInput.FieldReportId = ReportId;
+    //         responseInput.Comments = editorContent;
+
+    //         // Save response
+    //         await FieldReportService.SaveResponseAsync(
+    //             responseInput,
+    //             respondedBy);
+
+    //         // Clear editor
+    //         await editorModule.InvokeVoidAsync("clearEditor");
+
+    //         editorContent = string.Empty;
+    //         responseFiles.Clear();
+
+    //         // Reset status
+    //         responseInput = new FieldReportResponseInput
+    //             {
+    //                 FieldReportId = ReportId,
+    //                 Status = "In Progress"
+    //             };
+
+    //         // Reload conversation history and remaining count
+    //         await LoadResponseHistory();
+
+    //         responseMessage = "Response submitted successfully.";
+    //     }
+    //     catch (Exception ex)
+    //     {
+    //         errorMessage = ex.Message;
+    //     }
+    //     finally
+    //     {
+    //         isSubmitting = false;
+    //     }
+    // }
+
+
+
     private async Task LoadResponseHistory()
     {
-        responseHistory =
-            await FieldReportService.GetResponsesByReportAsync(ReportId);
+        try
+        {
+            var history =
+                await FieldReportService.GetResponsesByReportAsync(ReportId);
 
-        remainingResponses =
-            Math.Max(0, 10 - responseHistory.Count);
+            responseHistory = history ?? new List<FieldReportResponse>();
+
+            remainingResponses = Math.Max(
+                0,
+                MaxResponsesPerReport - responseHistory.Count
+            );
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to load conversation history: {ex.Message}";
+            responseHistory = new List<FieldReportResponse>();
+        }
     }
 
     private void HandleResponseFiles(InputFileChangeEventArgs e)
@@ -529,90 +739,90 @@
         }
     }
 
-    private async Task SubmitResponse()
-    {
-        if (!CanSubmitResponse)
-            return;
+    // private async Task SubmitResponse()
+    // {
+    //     if (!CanSubmitResponse)
+    //         return;
 
-        isSubmitting = true;
-        responseMessage = string.Empty;
+    //     isSubmitting = true;
+    //     responseMessage = string.Empty;
 
-        try
-        {
-            editorContent =
-                await editorModule!.InvokeAsync<string>(
-                    "getEditorContent");
+    //     try
+    //     {
+    //         editorContent =
+    //             await editorModule!.InvokeAsync<string>(
+    //                 "getEditorContent");
 
-            // Sanitize editorContent using a trusted HTML sanitizer
-            // before saving or displaying it.
+    //         // Sanitize editorContent using a trusted HTML sanitizer
+    //         // before saving or displaying it.
 
-            if (string.IsNullOrWhiteSpace(editorContent) ||
-                editorContent == "<p><br></p>")
-            {
-                responseMessage = "Please enter response comments.";
-                return;
-            }
+    //         if (string.IsNullOrWhiteSpace(editorContent) ||
+    //             editorContent == "<p><br></p>")
+    //         {
+    //             responseMessage = "Please enter response comments.";
+    //             return;
+    //         }
 
-            var authState =
-                await AuthenticationStateProvider
-                    .GetAuthenticationStateAsync();
+    //         var authState =
+    //             await AuthenticationStateProvider
+    //                 .GetAuthenticationStateAsync();
 
-            var user = authState.User;
+    //         var user = authState.User;
 
-            if (!user.HasClaim("Team", "TechTeam") ||
-                !(user.IsInRole("Team Admin") ||
-                  user.IsInRole("Team Member")))
-            {
-                responseMessage = "You are not authorized to respond.";
-                return;
-            }
+    //         if (!user.HasClaim("Team", "TechTeam") ||
+    //             !(user.IsInRole("Team Admin") ||
+    //               user.IsInRole("Team Member")))
+    //         {
+    //             responseMessage = "You are not authorized to respond.";
+    //             return;
+    //         }
 
-            var respondedBy =
-                user.Identity?.Name ??
-                user.FindFirst(ClaimTypes.Name)?.Value ??
-                "TechTeam";
+    //         var respondedBy =
+    //             user.Identity?.Name ??
+    //             user.FindFirst(ClaimTypes.Name)?.Value ??
+    //             "TechTeam";
 
-            responseInput.FieldReportId = ReportId;
-            responseInput.Comments = editorContent;
+    //         responseInput.FieldReportId = ReportId;
+    //         responseInput.Comments = editorContent;
 
-            var responseId =
-                await FieldReportService.SaveResponseAsync(
-                    responseInput,
-                    respondedBy);
+    //         var responseId =
+    //             await FieldReportService.SaveResponseAsync(
+    //                 responseInput,
+    //                 respondedBy);
 
-            // // Upload selected screenshots against this response.
-            // foreach (var file in responseFiles)
-            // {
-            //     await FieldReportService.UploadResponseAttachmentAsync(
-            //         responseId,
-            //         file);
-            // }
+    //         // // Upload selected screenshots against this response.
+    //         // foreach (var file in responseFiles)
+    //         // {
+    //         //     await FieldReportService.UploadResponseAttachmentAsync(
+    //         //         responseId,
+    //         //         file);
+    //         // }
 
-            responseMessage = "Response submitted successfully.";
+    //         responseMessage = "Response submitted successfully.";
 
-            responseInput = new FieldReportResponseInput
-                {
-                    FieldReportId = ReportId,
-                    Status = "In Progress"
-                };
+    //         responseInput = new FieldReportResponseInput
+    //             {
+    //                 FieldReportId = ReportId,
+    //                 Status = "In Progress"
+    //             };
 
-            responseFiles.Clear();
+    //         responseFiles.Clear();
 
-            await LoadResponseHistory();
+    //         await LoadResponseHistory();
 
-            await editorModule!.InvokeVoidAsync("clearEditor");
+    //         await editorModule!.InvokeVoidAsync("clearEditor");
 
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (Exception ex)
-        {
-            responseMessage = ex.Message;
-        }
-        finally
-        {
-            isSubmitting = false;
-        }
-    }
+    //         await InvokeAsync(StateHasChanged);
+    //     }
+    //     catch (Exception ex)
+    //     {
+    //         responseMessage = ex.Message;
+    //     }
+    //     finally
+    //     {
+    //         isSubmitting = false;
+    //     }
+    // }
 
     private string GetResponseDownloadUrl(int attachmentId)
     {
@@ -644,8 +854,33 @@
     {
         try
         {
+            
+            
+
+            isLoading = true;
+            errorMessage = string.Empty;
+
+            // 1. Load field report details
             reportDetails =
                 await FieldReportService.GetReportDetailsAsync(ReportId);
+
+            // 2. Get logged-in user's team
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            currentTeam =
+                authState.User.FindFirst("Team")?.Value ?? "";
+
+            // 3. Load existing conversation history
+            await LoadResponseHistory();
+
+            // 4. Initialize response input
+            responseInput = new FieldReportResponseInput
+                {
+                    FieldReportId = ReportId,
+                    Status = "In Progress"
+                };
+
         }
         catch (Exception ex)
         {
@@ -679,6 +914,8 @@
             Navigation.NavigateTo("/dashboard");
         }
     }
+
+    
 
     private string GetStatusClass(string status)
     {

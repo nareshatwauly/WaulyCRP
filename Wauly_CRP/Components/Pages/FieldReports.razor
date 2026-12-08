@@ -1,5 +1,5 @@
 ﻿@page "/field-reports/{BuildId:int}"
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "TechTeamOnly")]
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin,Team Member")]
 
 @using Wauly_CRP.Models
 @using FieldReportModel = Wauly_CRP.Models.FieldReport
@@ -209,7 +209,7 @@
 
             //isOperationTeam = user.IsInRole("OperationTeam");
 
-            isOperationTeam = user.HasClaim("Team", "OperationTeam");
+            isOperationTeam = user.HasClaim("Team", "Operations Team");
 
             buildInfo = await FieldReportService.GetBuildInfoAsync(BuildId);
 

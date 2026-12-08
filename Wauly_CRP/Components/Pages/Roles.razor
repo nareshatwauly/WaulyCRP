@@ -464,9 +464,20 @@
 
             using var connection = await DbConnectionFactory.CreateConnectionAsync();
 
-            const string deleteSql = @"
-                DELETE FROM roles
-                WHERE roleid = @RoleId";
+            // Check if any users are assigned to this role
+            // (If your users table uses roleid instead of role_id, change role_id to roleid)
+            const string checkUsersSql = @"SELECT COUNT(1) FROM public.users WHERE role_id = @RoleId;";
+
+            var assignedUserCount = await connection.ExecuteScalarAsync<int>(checkUsersSql, new { RoleId = role.RoleId });
+
+            if (assignedUserCount > 0)
+            {
+                _errorMessage = $"Cannot delete the '{role.RoleName}' role because users are assigned to it. Reassign those users before deleting.";
+                _roleToDelete = null;
+                return;
+            }
+
+            const string deleteSql = @"DELETE FROM roles WHERE roleid = @RoleId";
 
             await connection.ExecuteAsync(deleteSql, new { RoleId = role.RoleId });
 

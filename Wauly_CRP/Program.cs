@@ -29,6 +29,7 @@ builder.Services.AddScoped<ReleaseBuildService>();
 builder.Services.AddScoped<AppAuthenticationService>();
 builder.Services.AddScoped<FieldReportService>();
 builder.Services.AddScoped<BuildDownloadService>();
+builder.Services.AddScoped<ApprovalBuildService>();
 
 // Password hashing
 builder.Services.AddSingleton<PasswordHasher<ApplicationUser>>();
@@ -71,10 +72,22 @@ builder.Services.AddAuthorization(options =>
                   context.User.HasClaim("Team", "TechTeam") ||
                   context.User.HasClaim("Team", "OperationTeam")));
 
-    // Only TechTeam can respond
+    // Both operational team and TechTeam can respond
     options.AddPolicy("FieldReportRespond", policy =>
-        policy.RequireRole("Team Admin", "Team Member")
-              .RequireClaim("Team", "TechTeam"));
+         policy.RequireAssertion(context =>
+         {
+             var team = context.User.FindFirst("Team")?.Value;
+
+             bool validTeam =
+                 team == "TechTeam" ||
+                 team == "OperationTeam";
+
+             bool validRole =
+                 context.User.IsInRole("Team Admin") ||
+                 context.User.IsInRole("Team Member");
+
+             return validTeam && validRole;
+         }));
 });
 
 builder.Services.AddCascadingAuthenticationState();
@@ -201,22 +214,31 @@ app.MapPost(
     })
     .RequireAuthorization();
 
-// Download build from Azure Blob Storage & log download history
+// Download build from Azure Blob Storage & log download history (only approved / release_builds)
 app.MapGet(
     "/download-build/{buildId:int}",
-    async (
+    async Task<IResult> (
         int buildId,
         HttpContext httpContext,
         DbConnectionFactory dbFactory,
         ReleaseBuildService releaseBuildService,
         BuildDownloadService downloadService) =>
     {
-        var build =
-            await releaseBuildService.GetBuildDownloadAsync(buildId);
+        var userTeam = httpContext.User.FindFirst("Team")?.Value ?? string.Empty;
+        var userRole = httpContext.User.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
+        var userName = httpContext.User.Identity?.Name
+            ?? httpContext.User.FindFirst(ClaimTypes.Name)?.Value
+            ?? "Unknown User";
+
+        var userIdClaim = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        int? userId = int.TryParse(userIdClaim, out var parsedUserId) ? parsedUserId : null;
+
+        // Fetch build from public.release_builds (unapproved builds in approval_builds are not here)
+        var build = await releaseBuildService.GetBuildDownloadAsync(buildId);
 
         if (build == null)
         {
-            return Results.NotFound("Build file not found.");
+            return Results.NotFound("Approved build file not found.");
         }
 
         await using var conn = await dbFactory.CreateConnectionAsync();
@@ -226,21 +248,16 @@ app.MapGet(
                 rb.version AS Version,
                 p.id AS PlatformId,
                 p.name AS PlatformName
-            FROM release_builds rb
-            INNER JOIN platforms p ON p.id = rb.platform_id
+            FROM public.release_builds rb
+            INNER JOIN public.platforms p ON p.id = rb.platform_id
             WHERE rb.id = @BuildId
             """,
             new { BuildId = buildId });
 
-        var userName = httpContext.User.Identity?.Name
-            ?? httpContext.User.FindFirst(ClaimTypes.Name)?.Value
-            ?? "Unknown User";
-
-        var userIdClaim = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        int? userId = int.TryParse(userIdClaim, out var parsedUserId) ? parsedUserId : null;
-
-        var userRole = httpContext.User.FindFirst(ClaimTypes.Role)?.Value
-            ?? string.Empty;
+        if (buildMeta == null)
+        {
+            return Results.NotFound("Build is not available for release download.");
+        }
 
         await downloadService.LogDownloadAsync(new BuildDownloadHistory
         {
@@ -248,9 +265,9 @@ app.MapGet(
             DownloadedBy = userName,
             UserRole = userRole,
             BuildId = buildId,
-            BuildVersion = buildMeta?.Version ?? build.Value.FileName,
-            PlatformId = buildMeta?.PlatformId,
-            PlatformName = buildMeta?.PlatformName ?? string.Empty,
+            BuildVersion = buildMeta.Value.Version,
+            PlatformId = buildMeta.Value.PlatformId,
+            PlatformName = buildMeta.Value.PlatformName,
             DownloadedAt = DateTime.UtcNow
         });
 
@@ -260,6 +277,7 @@ app.MapGet(
             fileDownloadName: build.Value.FileName);
     })
     .RequireAuthorization();
+
 
 // Download Release Notes attachment from Azure Blob Storage
 app.MapGet(
@@ -326,6 +344,47 @@ app.MapGet(
     })
     .RequireAuthorization(policy =>
         policy.RequireRole("TechTeam", "OperationTeam"));
+
+app.MapGet(
+    "/view-field-report-response-attachment/{attachmentId:int}",
+    async (
+        int attachmentId,
+        FieldReportService fieldReportService,
+        BlobStorageService blobStorageService) =>
+    {
+        var attachment =
+            await fieldReportService
+                .GetResponseAttachmentByIdAsync(attachmentId);
+
+        if (attachment == null)
+            return Results.NotFound();
+
+        if (!new[] { "image/png", "image/jpeg", "image/webp" }
+            .Contains(attachment.ContentType))
+        {
+            return Results.BadRequest();
+        }
+
+        var stream =
+            await blobStorageService.DownloadAsync(
+                attachment.FilePath);
+
+        if (stream == null)
+            return Results.NotFound();
+
+        return Results.File(
+            stream,
+            attachment.ContentType);
+    })
+    .RequireAuthorization();
+
+app.MapGet("/logout-and-login", async (HttpContext context) =>
+{
+    await context.SignOutAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme);
+
+    return Results.Redirect("/login");
+}).AllowAnonymous();
 
 // Blazor application
 app.MapRazorComponents<App>()

@@ -1,4 +1,8 @@
-﻿using Dapper;
+﻿using Azure.Storage.Blobs.Models;
+using Azure.Storage.Blobs;
+using Dapper;
+using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.Extensions.Configuration;
 using Wauly_CRP.Data;
 using Wauly_CRP.Models;
 
@@ -689,5 +693,118 @@ public class FieldReportService
         WHERE field_report_id = @ReportId;
         """,
             new { ReportId = reportId });
+    }
+
+    public async Task UploadResponseAttachmentAsync(
+    int responseId,
+    IBrowserFile file)
+    {
+        if (responseId <= 0)
+            throw new ArgumentException("Invalid response ID.");
+
+        if (file == null || file.Size == 0)
+            throw new InvalidOperationException("Invalid attachment.");
+
+        const long maxFileSize = 5 * 1024 * 1024;
+
+        if (file.Size > maxFileSize)
+            throw new InvalidOperationException(
+                "Attachment size cannot exceed 5 MB.");
+
+        var allowedTypes = new[]
+        {
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+    };
+
+        if (!allowedTypes.Contains(file.ContentType))
+            throw new InvalidOperationException(
+                "Only PNG, JPEG and WEBP files are allowed.");
+
+        var extension = Path.GetExtension(file.Name);
+
+        var blobName =
+            $"field-report-responses/{responseId}/{Guid.NewGuid()}{extension}";
+
+        string blobUrl;
+
+        try
+        {
+            await using var stream =
+                file.OpenReadStream(maxFileSize);
+
+            // Upload using existing BlobStorageService
+            blobUrl = await _blobStorageService.UploadAsync(
+                blobName,
+                stream,
+                file.ContentType);
+        }
+        catch (Exception ex)
+        {
+            throw new Exception(
+                $"Failed to upload attachment {file.Name}: {ex.Message}", ex);
+        }
+
+        try
+        {
+            using var connection =
+                await _dbConnectionFactory.CreateConnectionAsync();
+
+            const string sql = @"
+            INSERT INTO field_report_response_attachments
+            (
+                response_id,
+                file_name,
+                file_path,
+                content_type,
+                uploaded_at
+            )
+            VALUES
+            (
+                @ResponseId,
+                @FileName,
+                @FilePath,
+                @ContentType,
+                NOW()
+            );";
+
+            await connection.ExecuteAsync(sql, new
+            {
+                ResponseId = responseId,
+                FileName = Path.GetFileName(file.Name),
+                FilePath = blobUrl,
+                ContentType = file.ContentType
+            });
+        }
+        catch
+        {
+            // Delete uploaded blob if database insertion fails
+            await _blobStorageService.DeleteAsync(blobName);
+            throw;
+        }
+    }
+
+    public async Task<FieldReportResponseAttachment?>
+    GetResponseAttachmentByIdAsync(int attachmentId)
+    {
+        using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync();
+
+        const string sql = @"
+        SELECT
+            id AS Id,
+            response_id AS ResponseId,
+            file_name AS FileName,
+            file_path AS FilePath,
+            content_type AS ContentType,
+            uploaded_at AS UploadedAt
+        FROM field_report_response_attachments
+        WHERE id = @AttachmentId;";
+
+        return await connection.QueryFirstOrDefaultAsync
+            <FieldReportResponseAttachment>(
+                sql,
+                new { AttachmentId = attachmentId });
     }
 }

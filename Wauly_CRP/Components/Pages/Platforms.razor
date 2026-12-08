@@ -3,7 +3,11 @@
 @using Wauly_CRP.Models
 @using Wauly_CRP.Services
 @inject PlatformService PlatformService
-
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin")]
+@using Dapper
+@using Wauly_CRP.Data
+@inject PlatformService PlatformService
+@inject DbConnectionFactory DbConnectionFactory
 <PageTitle>Platform Management</PageTitle>
 
 <div class="roles-page">
@@ -397,10 +401,48 @@
         try
         {
             IsDeleting = true;
+
+            await using var connection = await DbConnectionFactory.CreateConnectionAsync();
+
+            const string checkBuildsSql = @"
+        SELECT
+            COALESCE((
+                SELECT COUNT(1)
+                FROM public.release_builds rb
+                INNER JOIN public.platforms p ON p.id = rb.platform_id
+                WHERE rb.platform_id = @PlatformId
+                   OR LOWER(TRIM(p.name)) = LOWER(TRIM(@PlatformName))
+            ), 0)
+          + COALESCE((
+                SELECT COUNT(1)
+                FROM public.approval_builds ab
+                INNER JOIN public.platforms p ON p.id = ab.platform_id
+                WHERE ab.platform_id = @PlatformId
+                   OR LOWER(TRIM(p.name)) = LOWER(TRIM(@PlatformName))
+            ), 0);
+        ";
+
+            var buildCount = await connection.ExecuteScalarAsync<int>(
+                checkBuildsSql,
+                new { PlatformId = platform.Id, PlatformName = platform.Name });
+
+            if (buildCount > 0)
+            {
+                _errorMessage = $"Cannot delete the '{platform.Name}' platform because existing builds are associated with it.";
+                _platformToDelete = null;
+                return;
+            }
+
             await PlatformService.DeleteAsync(platform.Id);
             _statusMessage = $"Platform '{platform.Name}' deleted.";
             _platformToDelete = null;
             await LoadPlatforms();
+        }
+        catch (Npgsql.PostgresException ex) when (ex.SqlState == "23503")
+        {
+            _errorMessage = $"Cannot delete the '{platform.Name}' platform because existing builds are associated with it.";
+            _platformToDelete = null;
+            Console.WriteLine("Error deleting platform: " + ex.Message);
         }
         catch (Exception ex)
         {

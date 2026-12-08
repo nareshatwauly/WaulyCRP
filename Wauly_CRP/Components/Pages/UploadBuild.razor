@@ -1,13 +1,19 @@
 ﻿@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin,Team Member")]
 @page "/upload-build"
 
+@using System.Security.Claims
 @using Dapper
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Forms
 @using Wauly_CRP.Data
+@using Wauly_CRP.Models
 @using Wauly_CRP.Services
 
 @inject DbConnectionFactory DbConnectionFactory
 @inject ReleaseBuildService ReleaseBuildService
+@inject ApprovalBuildService ApprovalBuildService
+@inject BlobStorageService BlobStorageService
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>Upload Build</PageTitle>
 
@@ -36,119 +42,128 @@
                 </div>
             }
 
-            <div class="mb-3">
-                <label class="form-label">
-                    Target Platform <span class="text-danger">*</span>
-                </label>
+            @if (!canUpload)
+            {
+                <div class="alert alert-warning mb-0">
+                    Operations Team members do not have permission to upload build files. Only approved builds can be viewed and downloaded.
+                </div>
+            }
+            else
+            {
+                <div class="mb-3">
+                    <label class="form-label">
+                        Target Platform <span class="text-danger">*</span>
+                    </label>
 
-                <select class="form-select" @bind="platformId">
-                    <option value="0">Select Platform</option>
+                    <select class="form-select" @bind="platformId">
+                        <option value="0">Select Platform</option>
 
-                    @foreach (var item in platforms)
+                        @foreach (var item in platforms)
+                        {
+                            <option value="@item.Id">
+                                @item.Name (@item.FileExtension)
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">
+                        Build Version <span class="text-danger">*</span>
+                    </label>
+
+                    <input class="form-control"
+                           @bind="version"
+                           placeholder="Example: 1.0.9" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">
+                        Build File <span class="text-danger">*</span>
+                    </label>
+
+                    <InputFile @key="fileInputKey"
+                               class="form-control"
+                               OnChange="FileSelected" />
+
+                    @if (selectedFile != null)
                     {
-                        <option value="@item.Id">
-                            @item.Name (@item.FileExtension)
-                        </option>
+                        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                            <small class="text-muted">
+                                <strong>Selected:</strong> @selectedFile.Name
+                                (@FormatFileSize(selectedFile.Size))
+                            </small>
+
+                            <small class="text-muted">
+                                <strong>Maximum file size:</strong> 100 MB
+                            </small>
+                        </div>
                     }
-                </select>
-            </div>
+                    else
+                    {
+                        <small class="text-muted d-block mt-1">
+                            Maximum file size: 100 MB
+                        </small>
+                    }
+                </div>
 
-            <div class="mb-3">
-                <label class="form-label">
-                    Build Version <span class="text-danger">*</span>
-                </label>
+                <div class="mb-3">
+                    <label class="form-label">
+                        Release Notes <span class="text-danger">*</span>
+                    </label>
 
-                <input class="form-control"
-                       @bind="version"
-                       placeholder="Example: 1.0.9" />
-            </div>
+                    <InputFile @key="releaseNotesInputKey"
+                               class="form-control"
+                               accept=".txt,.doc,.docx,.pdf"
+                               OnChange="ReleaseNotesFileSelected" />
 
-            <div class="mb-3">
-                <label class="form-label">
-                    Build File <span class="text-danger">*</span>
-                </label>
-
-                <InputFile @key="fileInputKey"
-                           class="form-control"
-                           OnChange="FileSelected" />
-
-                @if (selectedFile != null)
-                {
                     <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                        @if (selectedReleaseNotesFile != null)
+                        {
+                            <small class="text-muted">
+                                <strong>Selected:</strong> @selectedReleaseNotesFile.Name
+                                (@FormatFileSize(selectedReleaseNotesFile.Size))
+                            </small>
+                        }
+
                         <small class="text-muted">
-                            <strong>Selected:</strong> @selectedFile.Name
-                            (@FormatFileSize(selectedFile.Size))
+                            <strong>Allowed formats:</strong> .txt, .doc, .docx, .pdf
                         </small>
 
                         <small class="text-muted">
-                            <strong>Maximum file size:</strong> 100 MB
+                            <strong>Maximum file size:</strong> 10 MB
                         </small>
                     </div>
-                }
-                else
-                {
-                    <small class="text-muted d-block mt-1">
-                        Maximum file size: 100 MB
-                    </small>
-                }
-            </div>
-
-            <div class="mb-3">
-                <label class="form-label">
-                    Release Notes <span class="text-danger">*</span>
-                </label>
-
-                <InputFile @key="releaseNotesInputKey"
-                           class="form-control"
-                           accept=".txt,.doc,.docx,.pdf"
-                           OnChange="ReleaseNotesFileSelected" />
-
-                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
-                    @if (selectedReleaseNotesFile != null)
-                    {
-                        <small class="text-muted">
-                            <strong>Selected:</strong> @selectedReleaseNotesFile.Name
-                            (@FormatFileSize(selectedReleaseNotesFile.Size))
-                        </small>
-                    }
-
-                    <small class="text-muted">
-                        <strong>Allowed formats:</strong> .txt, .doc, .docx, .pdf
-                    </small>
-
-                    <small class="text-muted">
-                        <strong>Maximum file size:</strong> 10 MB
-                    </small>
                 </div>
-            </div>
 
-            <div class="mb-3">
-                <label class="form-label">Release Type</label>
+                <div class="mb-3">
+                    <label class="form-label">Release Type</label>
 
-                <select class="form-select" @bind="releaseType">
-                    <option value="Stable">Stable</option>
-                    <option value="Beta">Beta</option>
-                </select>
-            </div>
+                    <select class="form-select" @bind="releaseType">
+                        <option value="Stable">Stable</option>
+                        <option value="Beta">Beta</option>
+                    </select>
+                </div>
 
-            <button class="btn btn-primary"
-                    disabled="@(!IsFormValid || isUploading)"
-                    @onclick="SubmitUpload">
+                <button class="btn btn-primary"
+                        disabled="@(!IsFormValid || isUploading)"
+                        @onclick="SubmitUpload">
 
-                @if (isUploading)
-                {
-                    <span>
-                        <span class="spinner-border spinner-border-sm me-2"
-                              role="status"
-                              aria-hidden="true"></span>
-                        Uploading...
-                    </span>
-                }
-                else
-                {
-                    <span>Upload Build</span>
-                }
-            </button>
+                    @if (isUploading)
+                    {
+                        <span>
+                            <span class="spinner-border spinner-border-sm me-2"
+                                  role="status"
+                                  aria-hidden="true"></span>
+                            Uploading...
+                        </span>
+                    }
+                    else
+                    {
+                        <span>Upload Build</span>
+                    }
+                </button>
+            }
 
         </div>
     </div>
@@ -170,6 +185,12 @@
     private IBrowserFile? selectedReleaseNotesFile;
 
     private bool isUploading = false;
+    private bool isTeamAdmin = false;
+    private bool canUpload = false;
+
+    private string currentUserName = "Unknown User";
+    private string currentUserRole = string.Empty;
+    private string currentUserTeam = string.Empty;
 
     private string successMessage = "";
     private string errorMessage = "";
@@ -178,17 +199,18 @@
     private const long MaxReleaseNotesFileSize = 10 * 1024 * 1024; // 10 MB
 
     private bool IsFormValid =>
-    platformId > 0 &&
-    !string.IsNullOrWhiteSpace(version) &&
-    selectedFile != null &&
-    selectedFile.Size > 0 &&
-    selectedFile.Size <= MaxFileSize &&
-    selectedReleaseNotesFile != null &&
-    selectedReleaseNotesFile.Size > 0 &&
-    selectedReleaseNotesFile.Size <= MaxReleaseNotesFileSize &&
-    AllowedReleaseNotesExtensions.Contains(
-        Path.GetExtension(selectedReleaseNotesFile.Name)
-            .ToLowerInvariant());
+        canUpload &&
+        platformId > 0 &&
+        !string.IsNullOrWhiteSpace(version) &&
+        selectedFile != null &&
+        selectedFile.Size > 0 &&
+        selectedFile.Size <= MaxFileSize &&
+        selectedReleaseNotesFile != null &&
+        selectedReleaseNotesFile.Size > 0 &&
+        selectedReleaseNotesFile.Size <= MaxReleaseNotesFileSize &&
+        AllowedReleaseNotesExtensions.Contains(
+            Path.GetExtension(selectedReleaseNotesFile.Name)
+                .ToLowerInvariant());
 
     private static readonly string[] AllowedReleaseNotesExtensions =
     {
@@ -200,7 +222,25 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadPlatforms();
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        currentUserName = user.Identity?.Name
+            ?? user.FindFirst(ClaimTypes.Name)?.Value
+            ?? "Unknown User";
+        currentUserRole = user.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
+        currentUserTeam = user.FindFirst("Team")?.Value ?? string.Empty;
+
+        isTeamAdmin = string.Equals(currentUserRole, "Team Admin", StringComparison.OrdinalIgnoreCase);
+        var isOperationTeam = string.Equals(currentUserTeam, "OperationTeam", StringComparison.OrdinalIgnoreCase);
+
+        // Operations Team cannot upload files
+        canUpload = !isOperationTeam;
+
+        if (canUpload)
+        {
+            await LoadPlatforms();
+        }
     }
 
     private async Task LoadPlatforms()
@@ -279,6 +319,12 @@
         errorMessage = "";
         successMessage = "";
 
+        if (!canUpload)
+        {
+            errorMessage = "Operations Team members are not allowed to upload files.";
+            return;
+        }
+
         if (platformId <= 0)
         {
             errorMessage = "Please select a platform.";
@@ -342,14 +388,84 @@
 
         try
         {
-            await ReleaseBuildService.UploadBuildAsync(
-                platformId,
-                version.Trim(),
-                selectedReleaseNotesFile,
-                releaseType,
-                selectedFile);
+            if (isTeamAdmin)
+            {
+                // Team Admin uploads directly to release_builds (no approval required)
+                await ReleaseBuildService.UploadBuildAsync(
+                    platformId,
+                    version.Trim(),
+                    selectedReleaseNotesFile,
+                    releaseType,
+                    selectedFile);
 
-            successMessage = "Build uploaded successfully!";
+                successMessage = "Build uploaded directly to Release Builds!";
+            }
+            else
+            {
+                // Team Member uploads go to approval_builds for Team Admin approval
+                // Inside SubmitUpload() -> else branch (Team Member upload to approval_builds)
+                var platform = platforms.FirstOrDefault(p => p.Id == platformId);
+                var platformName = platform?.Name ?? platformId.ToString();
+                var platformFolder = GetApprovalPlatformFolder(platformName);
+                var cleanVersion = version.Trim();
+
+                var safeFileName = Path.GetFileName(selectedFile.Name);
+                var buildBlobName = $"approvals/Releases/{platformFolder}/{cleanVersion}/{safeFileName}";
+
+                var notesExtension = Path.GetExtension(selectedReleaseNotesFile.Name).ToLowerInvariant();
+                var releaseNotesFileName = $"releasenotes{notesExtension}";
+                var notesBlobName = $"approvals/ReleaseNotes/{platformFolder}/{cleanVersion}/{releaseNotesFileName}";
+
+                string? buildBlobUrl = null;
+                string? releaseNotesBlobUrl = null;
+
+                try
+                {
+                    await using var buildStream = selectedFile.OpenReadStream(MaxFileSize);
+                    var buildContentType = string.IsNullOrWhiteSpace(selectedFile.ContentType)
+                        ? "application/octet-stream"
+                        : selectedFile.ContentType;
+                    buildBlobUrl = await BlobStorageService.UploadAsync(buildBlobName, buildStream, buildContentType);
+
+                    await using var notesStream = selectedReleaseNotesFile.OpenReadStream(MaxReleaseNotesFileSize);
+                    releaseNotesBlobUrl = await BlobStorageService.UploadAsync(
+                        notesBlobName,
+                        notesStream,
+                        GetReleaseNotesContentType(notesExtension));
+
+                    var request = new CreateApprovalBuildRequest
+                        {
+                            PlatformId = platformId,
+                            Version = cleanVersion,
+                            ReleaseType = releaseType,
+                            FileName = safeFileName,
+                            FilePath = string.IsNullOrWhiteSpace(buildBlobUrl) ? buildBlobName : buildBlobUrl,
+                            ReleaseNotesFileName = releaseNotesFileName,
+                            ReleaseNotesFilePath = string.IsNullOrWhiteSpace(releaseNotesBlobUrl) ? notesBlobName : releaseNotesBlobUrl,
+                            UploadedBy = currentUserName,
+                            UploadedByRole = currentUserRole,
+                            UploadedByTeam = currentUserTeam
+                        };
+
+                    await ApprovalBuildService.CreateApprovalBuildAsync(request);
+
+                    successMessage = "Build uploaded and sent to Team Admin for approval!";
+                }
+                catch
+                {
+                    if (!string.IsNullOrWhiteSpace(releaseNotesBlobUrl))
+                    {
+                        try { await BlobStorageService.DeleteAsync(notesBlobName); } catch { }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(buildBlobUrl))
+                    {
+                        try { await BlobStorageService.DeleteAsync(buildBlobName); } catch { }
+                    }
+
+                    throw;
+                }
+            }
 
             // Reset form after successful upload
             platformId = 0;
@@ -379,6 +495,30 @@
             >= 1024 * 1024 => $"{bytes / (1024d * 1024d):0.00} MB",
             >= 1024 => $"{bytes / 1024d:0.00} KB",
             _ => $"{bytes} bytes"
+        };
+    }
+
+    private static string GetReleaseNotesContentType(string extension)
+    {
+        return extension.ToLowerInvariant() switch
+        {
+            ".txt" => "text/plain",
+            ".doc" => "application/msword",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".pdf" => "application/pdf",
+            _ => "application/octet-stream"
+        };
+    }
+
+    private static string GetApprovalPlatformFolder(string platformName)
+    {
+        return platformName.Trim().ToLowerInvariant() switch
+        {
+            "android" => "Android",
+            "lg webos" => "LGWebOS",
+            "samsung tizen" => "SamsungTizen",
+            "windows" => "Windows",
+            _ => platformName.Trim().Replace(" ", "")
         };
     }
 }

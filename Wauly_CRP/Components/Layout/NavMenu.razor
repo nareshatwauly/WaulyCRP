@@ -48,6 +48,25 @@
         </Authorized>
     </AuthorizeView>
 
+    <!-- Approval Workflow: Team Admin only -->
+    <AuthorizeView Policy="TechTeamOnly">
+        <Authorized>
+            @if (AllowedMenuIds.Contains(9))
+            {
+                <div class="crp-nav-item">
+                    <NavLink class="crp-nav-link"
+                             href="approval-workflow"
+                             Match="NavLinkMatch.All">
+
+                        <span class="bi bi-check2-circle crp-nav-icon"
+                              aria-hidden="true"></span>
+
+                        <span>Approval Workflow</span>
+                    </NavLink>
+                </div>
+            }
+        </Authorized>
+    </AuthorizeView>
 
     <!-- Roles Management: Team Admin only -->
     <AuthorizeView Roles="Team Admin">
@@ -94,32 +113,38 @@
     <!-- Platform: Team Team only -->
     <AuthorizeView Policy="TechTeamOnly">
         <Authorized>
-            <div class="crp-nav-item">
-                <NavLink class="crp-nav-link"
-                         href="platforms"
-                         Match="NavLinkMatch.All">
+            @if (AllowedMenuIds.Contains(7))
+            {
+                <div class="crp-nav-item">
+                    <NavLink class="crp-nav-link"
+                             href="platforms"
+                             Match="NavLinkMatch.All">
 
-                    <span class="bi bi-layers crp-nav-icon"
-                          aria-hidden="true"></span>
+                        <span class="bi bi-layers crp-nav-icon"
+                              aria-hidden="true"></span>
 
-                    <span>Platform</span>
-                </NavLink>
-            </div>
+                        <span>Platform</span>
+                    </NavLink>
+                </div>
+            }
         </Authorized>
     </AuthorizeView>
 
     <!-- Download History: Team Admin only -->
     <AuthorizeView Policy="TechTeamOnly">
         <Authorized>
-            <div class="crp-nav-item">
-                <NavLink class="crp-nav-link"
-                         href="download-history"
-                         Match="NavLinkMatch.All">
-                    <span class="bi bi-clock-history crp-nav-icon"
-                          aria-hidden="true"></span>
-                    <span>Download History</span>
-                </NavLink>
-            </div>
+            @if (AllowedMenuIds.Contains(8))
+            {
+                <div class="crp-nav-item">
+                    <NavLink class="crp-nav-link"
+                             href="download-history"
+                             Match="NavLinkMatch.All">
+                        <span class="bi bi-clock-history crp-nav-icon"
+                              aria-hidden="true"></span>
+                        <span>Download History</span>
+                    </NavLink>
+                </div>
+            }
         </Authorized>
     </AuthorizeView>
 
