@@ -95,57 +95,74 @@
             </table>
         </div>
 
-        @if (TotalPages > 1)
-        {
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
-                <small class="text-muted">
-                    Showing @StartRecord–@EndRecord of @FilteredHistory.Count records
-                </small>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mt-3">
+            <small class="text-muted">
+                Showing @StartRecord–@EndRecord of @FilteredHistory.Count records
+            </small>
 
-                <nav aria-label="Download history pagination">
-                    <ul class="pagination pagination-sm mb-0">
-                        <li class="page-item @(_currentPage <= 1 ? "disabled" : "")">
-                            <button type="button"
-                                    class="page-link"
-                                    @onclick="() => GoToPage(_currentPage - 1)"
-                                    disabled="@(_currentPage <= 1)">
-                                Previous
-                            </button>
-                        </li>
-
-                        @for (int pageNum = 1; pageNum <= TotalPages; pageNum++)
+            <div class="d-flex align-items-center flex-wrap gap-3">
+                <div class="d-flex align-items-center gap-2">
+                    <label for="downloadHistoryPageSize" class="small text-muted mb-0 text-nowrap">Rows per page:</label>
+                    <select id="downloadHistoryPageSize"
+                            class="form-select form-select-sm"
+                            style="width: auto;"
+                            @bind="_pageSize"
+                            @bind:after="OnPageSizeChanged">
+                        @foreach (var size in _pageSizeOptions)
                         {
-                            var p = pageNum;
-                            <li class="page-item @(p == _currentPage ? "active" : "")">
+                            <option value="@size">@size</option>
+                        }
+                    </select>
+                </div>
+
+                @if (TotalPages > 1)
+                {
+                    <nav aria-label="Download history pagination">
+                        <ul class="pagination pagination-sm mb-0">
+                            <li class="page-item @(_currentPage <= 1 ? "disabled" : "")">
                                 <button type="button"
                                         class="page-link"
-                                        @onclick="() => GoToPage(p)">
-                                    @p
+                                        @onclick="() => GoToPage(_currentPage - 1)"
+                                        disabled="@(_currentPage <= 1)">
+                                    Previous
                                 </button>
                             </li>
-                        }
 
-                        <li class="page-item @(_currentPage >= TotalPages ? "disabled" : "")">
-                            <button type="button"
-                                    class="page-link"
-                                    @onclick="() => GoToPage(_currentPage + 1)"
-                                    disabled="@(_currentPage >= TotalPages)">
-                                Next
-                            </button>
-                        </li>
-                    </ul>
-                </nav>
+                            @for (int pageNum = 1; pageNum <= TotalPages; pageNum++)
+                            {
+                                var p = pageNum;
+                                <li class="page-item @(p == _currentPage ? "active" : "")">
+                                    <button type="button"
+                                            class="page-link"
+                                            @onclick="() => GoToPage(p)">
+                                        @p
+                                    </button>
+                                </li>
+                            }
+
+                            <li class="page-item @(_currentPage >= TotalPages ? "disabled" : "")">
+                                <button type="button"
+                                        class="page-link"
+                                        @onclick="() => GoToPage(_currentPage + 1)"
+                                        disabled="@(_currentPage >= TotalPages)">
+                                    Next
+                                </button>
+                            </li>
+                        </ul>
+                    </nav>
+                }
             </div>
-        }
+        </div>
     }
 </div>
 
 @code {
-    private const int PageSize = 10;
+    private static readonly int[] _pageSizeOptions = { 3, 5, 10, 20, 50 };
 
     private List<BuildDownloadHistory>? _history;
     private string _searchInput = string.Empty;
     private string _appliedSearch = string.Empty;
+    private int _pageSize = 10;
     private int _currentPage = 1;
 
     private List<BuildDownloadHistory> FilteredHistory
@@ -174,20 +191,20 @@
     private int TotalPages =>
         FilteredHistory.Count == 0
             ? 1
-            : (int)Math.Ceiling(FilteredHistory.Count / (double)PageSize);
+            : (int)Math.Ceiling(FilteredHistory.Count / (double)_pageSize);
 
     private IEnumerable<BuildDownloadHistory> PagedHistory =>
         FilteredHistory
-            .Skip((_currentPage - 1) * PageSize)
-            .Take(PageSize);
+            .Skip((_currentPage - 1) * _pageSize)
+            .Take(_pageSize);
 
     private int StartRecord =>
         FilteredHistory.Count == 0
             ? 0
-            : ((_currentPage - 1) * PageSize) + 1;
+            : ((_currentPage - 1) * _pageSize) + 1;
 
     private int EndRecord =>
-        Math.Min(_currentPage * PageSize, FilteredHistory.Count);
+        Math.Min(_currentPage * _pageSize, FilteredHistory.Count);
 
     protected override async Task OnInitializedAsync()
     {
@@ -198,6 +215,11 @@
     {
         var items = await BuildDownloadService.GetDownloadHistoryAsync(operationsTeamOnly: false);
         _history = items.ToList();
+        _currentPage = 1;
+    }
+
+    private void OnPageSizeChanged()
+    {
         _currentPage = 1;
     }
 

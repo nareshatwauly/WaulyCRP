@@ -1,0 +1,560 @@
+﻿@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin,Team Member")]
+@page "/approval-workflow"
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using Wauly_CRP.Models
+@using Wauly_CRP.Services
+@inject ApprovalBuildService ApprovalBuildService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Approval Workflow</PageTitle>
+
+<div class="roles-page">
+    <div class="roles-header">
+        <div>
+            <div class="breadcrumb">
+                Releases <span>/</span> Approval workflow
+            </div>
+            <h3>Approval workflow</h3>
+            <p>Review uploaded builds and approve them to move into Release Builds</p>
+        </div>
+
+        <select class="form-select form-select-sm" style="width: 180px;" @bind="_statusFilter" @bind:after="LoadAsync">
+            <option value="">All</option>
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
+        </select>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="alert alert-success alert-dismissible fade show mb-3" role="alert">
+            @_statusMessage
+            <button type="button" class="btn-close" @onclick="() => _statusMessage = null"></button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show mb-3" role="alert">
+            @_errorMessage
+            <button type="button" class="btn-close" @onclick="() => _errorMessage = null"></button>
+        </div>
+    }
+
+    @if (_items is null)
+    {
+        <div class="empty-roles">Loading approval builds...</div>
+    }
+    else if (_items.Count == 0)
+    {
+        <div class="empty-roles">No builds waiting in Approval Workflow.</div>
+    }
+    else
+    {
+        <div class="users-table-container">
+            <table class="users-table">
+                <thead>
+                    <tr>
+                        <th>Platform</th>
+                        <th>Version</th>
+                        <th>File Name</th>
+                        <th>Uploaded By</th>
+                        <th>Status</th>
+                        <th>Uploaded At</th>
+                        <th>Reason</th>
+                        @if (_canApproveOrReject)
+                        {
+                            <th>Download</th>
+                            <th>Actions</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in PagedItems)
+                    {
+                        <tr @key="item.Id">
+                            <td>@item.PlatformName</td>
+                            <td><strong>@item.Version</strong></td>
+                            <td>@item.FileName</td>
+                            <td>
+                                <div>@item.UploadedBy</div>
+                                <small class="text-muted">@item.UploadedByTeam (@item.UploadedByRole)</small>
+                            </td>
+                            <td>
+                                @{
+                                    var badgeClass = item.Status switch
+                                    {
+                                        "Approved" => "bg-success",
+                                        "Rejected" => "bg-danger",
+                                        _ => "bg-warning text-dark"
+                                    };
+                                }
+                                <span class="badge @badgeClass">@item.Status</span>
+                            </td>
+                            <td>@item.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                            <td class="text-center">
+                                @if (item.Status == "Pending")
+                                {
+                                    <span class="text-muted small">N/A</span>
+                                }
+                                else if (item.Status == "Approved" && !string.IsNullOrWhiteSpace(item.ApprovalReason))
+                                {
+                                    <button type="button"
+                                            class="btn btn-link text-success p-0 text-decoration-none d-inline-flex align-items-center gap-1"
+                                            title="View Approval Reason"
+                                            @onclick='() => OpenReasonModal("Approval Reason", item.ApprovalReason!, true, item)'>
+                                        <i class="bi bi-check-circle-fill fs-5"></i>
+                                        <span class="small fw-semibold">View</span>
+                                    </button>
+                                }
+                                else if (item.Status == "Rejected" && !string.IsNullOrWhiteSpace(item.RejectionReason))
+                                {
+                                    <button type="button"
+                                            class="btn btn-link text-danger p-0 text-decoration-none d-inline-flex align-items-center gap-1"
+                                            title="View Rejection Reason"
+                                            @onclick='() => OpenReasonModal("Rejection Reason", item.RejectionReason!, false, item)'>
+                                        <i class="bi bi-x-circle-fill fs-5"></i>
+                                        <span class="small fw-semibold">View</span>
+                                    </button>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">N/A</span>
+                                }
+                            </td>
+                            @if (_canApproveOrReject)
+                            {
+                                <td class="text-center">
+                                    <button type="button" title="Download"
+                                            class="btn btn-primary btn-sm"
+                                            disabled="@(_downloadingId == item.Id)"
+                                            @onclick="() => HandleApprovalDownloadAsync(item)">
+                                        <i class="bi bi-download me-1"></i>
+                                        @(_downloadingId == item.Id ? "Downloading..." : "")
+                                    </button>
+                                </td>
+                                <td>
+                                    <div class="d-flex gap-2">
+                                        @if (item.Status == "Pending")
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm btn-success"
+                                                    disabled="@_isProcessing"
+                                                    @onclick="() => OpenApproveModal(item)">
+                                                Approve
+                                            </button>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                    disabled="@_isProcessing"
+                                                    @onclick="() => OpenRejectModal(item)">
+                                                Reject
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted small">No actions</span>
+                                        }
+                                    </div>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mt-3">
+            <small class="text-muted">
+                Showing @StartRecord–@EndRecord of @_items.Count records
+            </small>
+
+            <div class="d-flex align-items-center flex-wrap gap-3">
+                <div class="d-flex align-items-center gap-2">
+                    <label for="approvalPageSizeSelect" class="small text-muted mb-0">Rows per page:</label>
+                    <select id="approvalPageSizeSelect"
+                            class="form-select form-select-sm"
+                            style="width: auto;"
+                            @bind="_pageSize"
+                            @bind:after="OnPageSizeChanged">
+                        @foreach (var size in _pageSizeOptions)
+                        {
+                            <option value="@size">@size</option>
+                        }
+                    </select>
+                </div>
+
+                @if (TotalPages > 1)
+                {
+                    <nav aria-label="Approval workflow pagination">
+                        <ul class="pagination pagination-sm mb-0">
+                            <li class="page-item @(_currentPage <= 1 ? "disabled" : "")">
+                                <button type="button"
+                                        class="page-link"
+                                        @onclick="() => GoToPage(_currentPage - 1)"
+                                        disabled="@(_currentPage <= 1)">
+                                    Previous
+                                </button>
+                            </li>
+
+                            @for (int pageNum = 1; pageNum <= TotalPages; pageNum++)
+                            {
+                                var p = pageNum;
+                                <li class="page-item @(p == _currentPage ? "active" : "")">
+                                    <button type="button"
+                                            class="page-link"
+                                            @onclick="() => GoToPage(p)">
+                                        @p
+                                    </button>
+                                </li>
+                            }
+
+                            <li class="page-item @(_currentPage >= TotalPages ? "disabled" : "")">
+                                <button type="button"
+                                        class="page-link"
+                                        @onclick="() => GoToPage(_currentPage + 1)"
+                                        disabled="@(_currentPage >= TotalPages)">
+                                    Next
+                                </button>
+                            </li>
+                        </ul>
+                    </nav>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@if (_reasonModalText is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0, 0, 0, 0.5); z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title @(_reasonIsApproval ? "text-success" : "text-danger")">
+                        <i class="bi @(_reasonIsApproval ? "bi-check-circle-fill" : "bi-x-circle-fill") me-2"></i>
+                        @_reasonModalTitle
+                        @if (_reasonBuild is not null)
+                        {
+                            <span class="text-dark fw-normal fs-6">(@_reasonBuild.PlatformName v@_reasonBuild.Version)</span>
+                        }
+                    </h5>
+                    <button type="button" class="btn-close" @onclick="CloseReasonModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="p-3 rounded border @(_reasonIsApproval ? "border-success bg-success-subtle text-success-emphasis" : "border-danger bg-danger-subtle text-danger-emphasis")">
+                        @_reasonModalText
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseReasonModal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_canApproveOrReject && _buildToApprove is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0, 0, 0, 0.5); z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Approve Build (@_buildToApprove.PlatformName v@_buildToApprove.Version)</h5>
+                    <button type="button" class="btn-close" @onclick="CloseApproveModal" disabled="@_isProcessing"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label">Approval Reason <span class="text-danger">*</span></label>
+                    <textarea class="form-control @(_showApprovalValidation ? "is-invalid" : "")"
+                              rows="3"
+                              placeholder="Enter reason for approving this build..."
+                              @bind="_approvalReason"
+                              @bind:event="oninput"></textarea>
+                    @if (_showApprovalValidation)
+                    {
+                        <div class="invalid-feedback d-block">
+                            Approval reason is required.
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseApproveModal" disabled="@_isProcessing">Cancel</button>
+                    <button type="button" class="btn btn-success" @onclick="ConfirmApproveAsync" disabled="@_isProcessing">
+                        @(_isProcessing ? "Approving..." : "Approve")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_canApproveOrReject && _buildToReject is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0, 0, 0, 0.5); z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Reject Build (@_buildToReject.PlatformName v@_buildToReject.Version)</h5>
+                    <button type="button" class="btn-close" @onclick="CloseRejectModal" disabled="@_isProcessing"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label">Rejection Reason <span class="text-danger">*</span></label>
+                    <textarea class="form-control @(_showRejectionValidation ? "is-invalid" : "")"
+                              rows="3"
+                              placeholder="Enter reason for rejecting this build..."
+                              @bind="_rejectionReason"
+                              @bind:event="oninput"></textarea>
+                    @if (_showRejectionValidation)
+                    {
+                        <div class="invalid-feedback d-block">
+                            Rejection reason is required.
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="CloseRejectModal" disabled="@_isProcessing">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="ConfirmRejectAsync" disabled="@_isProcessing">
+                        @(_isProcessing ? "Rejecting..." : "Reject")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly int[] _pageSizeOptions = { 3, 5, 10, 20, 50 };
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private List<ApprovalBuild>? _items;
+    private string _statusFilter = string.Empty;
+    private int _pageSize = 10;
+    private int _currentPage = 1;
+    private bool _isProcessing;
+    private int? _downloadingId;
+    private bool _canApproveOrReject;
+    private string? _statusMessage;
+    private string? _errorMessage;
+
+    private string? _reasonModalTitle;
+    private string? _reasonModalText;
+    private bool _reasonIsApproval;
+    private ApprovalBuild? _reasonBuild;
+
+    private ApprovalBuild? _buildToApprove;
+    private string? _approvalReason;
+    private bool _showApprovalValidation;
+
+    private ApprovalBuild? _buildToReject;
+    private string? _rejectionReason;
+    private bool _showRejectionValidation;
+
+    private int TotalPages =>
+        _items is null || _items.Count == 0
+            ? 1
+            : (int)Math.Ceiling(_items.Count / (double)_pageSize);
+
+    private IEnumerable<ApprovalBuild> PagedItems =>
+        _items is null
+            ? Enumerable.Empty<ApprovalBuild>()
+            : _items
+                .Skip((_currentPage - 1) * _pageSize)
+                .Take(_pageSize);
+
+    private int StartRecord =>
+        _items is null || _items.Count == 0
+            ? 0
+            : ((_currentPage - 1) * _pageSize) + 1;
+
+    private int EndRecord =>
+        _items is null
+            ? 0
+            : Math.Min(_currentPage * _pageSize, _items.Count);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthStateTask is not null)
+        {
+            var authState = await AuthStateTask;
+            var user = authState.User;
+            _canApproveOrReject = user.Identity?.IsAuthenticated == true
+                                  && user.IsInRole("Team Admin")
+                                  && !user.IsInRole("Team Member");
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var list = await ApprovalBuildService.GetAllAsync(_statusFilter);
+            _items = list.ToList();
+            _currentPage = 1;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Error loading approval builds: " + ex.Message;
+            _items ??= new List<ApprovalBuild>();
+            _currentPage = 1;
+        }
+    }
+
+    private void OnPageSizeChanged()
+    {
+        _currentPage = 1;
+    }
+
+    private void GoToPage(int page)
+    {
+        if (page < 1 || page > TotalPages || page == _currentPage)
+            return;
+
+        _currentPage = page;
+    }
+
+    private void OpenReasonModal(string title, string reason, bool isApproval, ApprovalBuild item)
+    {
+        _reasonModalTitle = title;
+        _reasonModalText = reason;
+        _reasonIsApproval = isApproval;
+        _reasonBuild = item;
+    }
+
+    private void CloseReasonModal()
+    {
+        _reasonModalTitle = null;
+        _reasonModalText = null;
+        _reasonIsApproval = false;
+        _reasonBuild = null;
+    }
+
+    private async Task HandleApprovalDownloadAsync(ApprovalBuild item)
+    {
+        if (!_canApproveOrReject) return;
+
+        _errorMessage = null;
+
+        try
+        {
+            _downloadingId = item.Id;
+            NavigationManager.NavigateTo($"/download-approval-build/{item.Id}", forceLoad: true);
+            await Task.CompletedTask;
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Failed to download {item.FileName}: {ex.Message}";
+        }
+        finally
+        {
+            _downloadingId = null;
+        }
+    }
+
+    private void OpenApproveModal(ApprovalBuild item)
+    {
+        if (!_canApproveOrReject || item.Status != "Pending") return;
+
+        _buildToApprove = item;
+        _approvalReason = null;
+        _showApprovalValidation = false;
+    }
+
+    private void CloseApproveModal()
+    {
+        _buildToApprove = null;
+        _approvalReason = null;
+        _showApprovalValidation = false;
+    }
+
+    private async Task ConfirmApproveAsync()
+    {
+        if (!_canApproveOrReject || _buildToApprove is null || _buildToApprove.Status != "Pending") return;
+
+        var trimmedReason = _approvalReason?.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedReason))
+        {
+            _showApprovalValidation = true;
+            return;
+        }
+
+        _statusMessage = null;
+        _errorMessage = null;
+
+        try
+        {
+            _isProcessing = true;
+            var moved = await ApprovalBuildService.ApproveAndMoveToReleaseBuildsAsync(_buildToApprove.Id, trimmedReason);
+            if (moved)
+            {
+                _statusMessage = $"Approved {_buildToApprove.PlatformName} v{_buildToApprove.Version} and moved to Release Builds.";
+                CloseApproveModal();
+                await LoadAsync();
+            }
+            else
+            {
+                _errorMessage = "Build was no longer found in approval queue or was already processed.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Failed to approve build: " + ex.Message;
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private void OpenRejectModal(ApprovalBuild item)
+    {
+        if (!_canApproveOrReject || item.Status != "Pending") return;
+
+        _buildToReject = item;
+        _rejectionReason = null;
+        _showRejectionValidation = false;
+    }
+
+    private void CloseRejectModal()
+    {
+        _buildToReject = null;
+        _rejectionReason = null;
+        _showRejectionValidation = false;
+    }
+
+    private async Task ConfirmRejectAsync()
+    {
+        if (!_canApproveOrReject || _buildToReject is null || _buildToReject.Status != "Pending") return;
+
+        var trimmedReason = _rejectionReason?.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedReason))
+        {
+            _showRejectionValidation = true;
+            return;
+        }
+
+        _errorMessage = null;
+        _statusMessage = null;
+
+        try
+        {
+            _isProcessing = true;
+            await ApprovalBuildService.RejectBuildAsync(_buildToReject.Id, trimmedReason);
+            _statusMessage = $"Rejected {_buildToReject.PlatformName} v{_buildToReject.Version}.";
+            CloseRejectModal();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = "Failed to reject build: " + ex.Message;
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+}
