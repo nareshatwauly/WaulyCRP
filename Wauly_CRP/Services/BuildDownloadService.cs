@@ -52,16 +52,18 @@ public class BuildDownloadService
 
         var sql = """
             SELECT
-                id AS Id,
-                user_id AS UserId,
-                downloaded_by AS DownloadedBy,
-                user_role AS UserRole,
-                build_id AS BuildId,
-                build_version AS BuildVersion,
-                platform_id AS PlatformId,
-                platform_name AS PlatformName,
-                downloaded_at AS DownloadedAt
-            FROM public.build_download_history
+                h.id AS Id,
+                h.user_id AS UserId,
+                h.downloaded_by AS DownloadedBy,
+                COALESCE(u.team, CASE WHEN LOWER(h.downloaded_by) LIKE '%operation%' THEN 'OperationTeam' ELSE NULL END) AS Team,
+                h.user_role AS UserRole,
+                h.build_id AS BuildId,
+                h.build_version AS BuildVersion,
+                h.platform_id AS PlatformId,
+                h.platform_name AS PlatformName,
+                h.downloaded_at AS DownloadedAt
+            FROM public.build_download_history h
+            LEFT JOIN public.users u ON u.id = h.user_id
             """;
 
         if (operationsTeamOnly)

@@ -2,8 +2,16 @@
 
 export function initializeEditor(element) {
 
-    if (editor) {
-        editor = null;
+    if (!element || !element.isConnected) {
+        return false;
+    }
+
+    // Prevent duplicate initialization
+    let existingEditor = Quill.find(element);
+
+    if (existingEditor) {
+        editor = existingEditor;
+        return true;
     }
 
     editor = new Quill(element, {
@@ -13,11 +21,13 @@ export function initializeEditor(element) {
             toolbar: [
                 ['bold', 'italic', 'underline'],
                 [{ list: 'ordered' }, { list: 'bullet' }],
-                [{ align: [] }],
-                ['clean']
+                [{ align: [] }]
+                
             ]
         }
     });
+
+    return true;
 }
 
 export function getEditorContent() {

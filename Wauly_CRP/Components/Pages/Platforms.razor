@@ -1,13 +1,12 @@
 ﻿@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin")]
 @page "/platforms"
+@using Dapper
+@using Wauly_CRP.Data
 @using Wauly_CRP.Models
 @using Wauly_CRP.Services
 @inject PlatformService PlatformService
-@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Team Admin")]
-@using Dapper
-@using Wauly_CRP.Data
-@inject PlatformService PlatformService
 @inject DbConnectionFactory DbConnectionFactory
+
 <PageTitle>Platform Management</PageTitle>
 
 <div class="roles-page">
@@ -76,13 +75,13 @@
                                 ✎
                             </button>
 
-                            <button type="button"
-                                    title="Delete platform"
-                                    aria-label="Delete platform"
-                                    class="action-btn"
-                                    @onclick="() => PromptDeletePlatform(platform)">
-                                <i class="bi bi-trash"></i>
-                            </button>
+                            @* <button type="button"
+                    title="Delete platform"
+                    aria-label="Delete platform"
+                    class="action-btn"
+                    @onclick="() => PromptDeletePlatform(platform)">
+                    <i class="bi bi-trash"></i>
+                    </button> *@
                         </div>
 
                     </div>
@@ -181,10 +180,11 @@
         <div class="form-group">
             <label>Platform Status</label>
 
-            <div class="status-toggle">
+            <div class="status-toggle disabled-toggle">
                 <label class="switch">
                     <input type="checkbox"
-                           @bind="SelectedPlatform.IsActive" />
+                           @bind="SelectedPlatform.IsActive"
+                           disabled />
                     <span class="slider"></span>
                 </label>
 
@@ -192,6 +192,7 @@
                     @(SelectedPlatform.IsActive ? "Active" : "Inactive")
                 </span>
             </div>
+
         </div>
 
     </div>
@@ -405,22 +406,22 @@
             await using var connection = await DbConnectionFactory.CreateConnectionAsync();
 
             const string checkBuildsSql = @"
-        SELECT
-            COALESCE((
-                SELECT COUNT(1)
-                FROM public.release_builds rb
-                INNER JOIN public.platforms p ON p.id = rb.platform_id
-                WHERE rb.platform_id = @PlatformId
-                   OR LOWER(TRIM(p.name)) = LOWER(TRIM(@PlatformName))
-            ), 0)
-          + COALESCE((
-                SELECT COUNT(1)
-                FROM public.approval_builds ab
-                INNER JOIN public.platforms p ON p.id = ab.platform_id
-                WHERE ab.platform_id = @PlatformId
-                   OR LOWER(TRIM(p.name)) = LOWER(TRIM(@PlatformName))
-            ), 0);
-        ";
+            SELECT
+                COALESCE((
+                    SELECT COUNT(1)
+                    FROM public.release_builds rb
+                    INNER JOIN public.platforms p ON p.id = rb.platform_id
+                    WHERE rb.platform_id = @PlatformId
+                       OR LOWER(TRIM(p.name)) = LOWER(TRIM(@PlatformName))
+                ), 0)
+              + COALESCE((
+                    SELECT COUNT(1)
+                    FROM public.approval_builds ab
+                    INNER JOIN public.platforms p ON p.id = ab.platform_id
+                    WHERE ab.platform_id = @PlatformId
+                       OR LOWER(TRIM(p.name)) = LOWER(TRIM(@PlatformName))
+                ), 0);
+            ";
 
             var buildCount = await connection.ExecuteScalarAsync<int>(
                 checkBuildsSql,

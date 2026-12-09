@@ -5,7 +5,7 @@
 @using Wauly_CRP.Data
 @using Microsoft.AspNetCore.Components
 @using Wauly_CRP.Services
-
+@inject AuthenticationStateProvider AuthenticationStateProvider
 @inject DbConnectionFactory DbConnectionFactory
 @inject InvitationEmailService InvitationEmailService
 @inject InvitationTokenService InvitationTokenService
@@ -144,7 +144,7 @@
                    @bind="SelectedUser.FullName" />
 
             @if (ShowValidation &&
-                 string.IsNullOrWhiteSpace(SelectedUser.FullName))
+            string.IsNullOrWhiteSpace(SelectedUser.FullName))
             {
                 <small class="validation-error">
                     Full name is required.
@@ -162,7 +162,7 @@
                    @bind="SelectedUser.Email" />
 
             @if (ShowValidation &&
-                 !IsValidEmail(SelectedUser.Email))
+            !IsValidEmail(SelectedUser.Email))
             {
                 <small class="validation-error">
                     Enter a valid email address.
@@ -170,35 +170,39 @@
             }
         </div>
 
-
         <div class="form-group">
             <label>Team <span>*</span></label>
 
-            <select class="form-control"
-                    @bind="SelectedUser.Team">
+            <select class="form-select custom-select-field"
+                    value="@SelectedUser.Team"
+                    @onchange="OnTeamChanged"
+                    disabled="@(!CanChangeTeam)">
 
-                <option value="">Select Team</option>
-                <option value="TechTeam">TechTeam</option>
-                <option value="OperationTeam">OperationTeam</option>
+                @if (CanChangeTeam)
+                {
+                    <option value="OperationTeam">
+                        Operational Team
+                    </option>
 
+                    <option value="TechTeam">
+                        Tech Team
+                    </option>
+                }
+                else
+                {
+                    <option value="OperationTeam">
+                        Operational Team
+                    </option>
+                }
             </select>
-
-            @if (ShowValidation &&
-                 string.IsNullOrWhiteSpace(SelectedUser.Team))
-            {
-                <small class="validation-error">
-                    Please select a team.
-                </small>
-            }
         </div>
-
 
         <div class="form-group">
             <label>Role <span>*</span></label>
 
-            <select class="form-control"
-                    @bind="SelectedUser.RoleId">
-
+            <select class="form-select custom-select-field"
+                    value="@SelectedUser.RoleId"
+                    @onchange="OnRoleChanged">
                 <option value="0">Select Role</option>
 
                 @foreach (var role in RoleList)
@@ -207,7 +211,6 @@
                         @role.RoleName
                     </option>
                 }
-
             </select>
 
             @if (ShowValidation && SelectedUser.RoleId <= 0)
@@ -217,11 +220,51 @@
                 </small>
             }
         </div>
+        @* <div class="form-group">
+            <label>Team <span>*</span></label>
 
-        <div class="form-group">
+            <select class="form-select custom-select-field"
+                    @bind="SelectedUser.Team">
+                <option value="">Select Team</option>
+                <option value="TechTeam">Tech Team</option>
+                <option value="OperationTeam">Operational Team</option>
+            </select>
+
+            @if (ShowValidation &&
+            string.IsNullOrWhiteSpace(SelectedUser.Team))
+            {
+                <small class="validation-error">
+                    Please select a team.
+                </small>
+            }
+        </div> *@
+
+       @*  <div class="form-group">
+            <label>Role <span>*</span></label>
+
+            <select class="form-select custom-select-field"
+                    @bind="SelectedUser.RoleId">
+                <option value="0">Select Role</option>
+                @foreach (var role in RoleList)
+                {
+                    <option value="@role.RoleId">
+                        @role.RoleName
+                    </option>
+                }
+            </select>
+
+            @if (ShowValidation && SelectedUser.RoleId <= 0)
+            {
+                <small class="validation-error">
+                    Please select a role.
+                </small>
+            }
+        </div> *@
+
+        @* <div class="form-group">
             <label>Menu Access</label>
 
-            @foreach (var menu in AvailableMenus)
+            @* @foreach (var menu in AvailableMenus)
             {
                 <div class="form-check mb-2">
                     <input type="checkbox"
@@ -235,8 +278,59 @@
                         @menu.MenuName
                     </label>
                 </div>
-            }
-        </div>
+            } 
+            <div class="form-group">
+                <label>Menu Access</label>
+
+                @if (EligibleMenus.Any())
+                {
+                    @foreach (var menu in EligibleMenus)
+                    {
+                        <div class="form-check mb-2" @key="menu.MenuId">
+                            <input type="checkbox"
+                                   class="form-check-input"
+                                   id="menu_@menu.MenuId"
+                                   checked="@SelectedMenuIds.Contains(menu.MenuId)"
+                                   @onchange="(e) => ToggleMenu(menu.MenuId, e)" />
+
+                            <label class="form-check-label"
+                                   for="menu_@menu.MenuId">
+                                @menu.MenuName
+                            </label>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <small class="text-muted">
+                        Select a team and role to view eligible menus.
+                    </small>
+                }
+            </div>
+        </div> *@
+
+    <div class="form-group">
+        <label>Menu Access</label>
+
+        @if (EligibleMenus.Any())
+        {
+            <div class="menu-access-list">
+                @foreach (var menu in EligibleMenus)
+                {
+                    <div class="d-flex align-items-center mb-2">
+                        <i class="bi bi-check-circle-fill text-success me-2"></i>
+                        <span>@menu.MenuName</span>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <small class="text-muted">
+                Select a team and role to view eligible menus.
+            </small>
+        }
+    </div>
 
         @if (!IsNewUser)
         {
@@ -288,7 +382,7 @@
                 @onclick="SaveUser"
                 disabled="@IsSaving">
 
-            @(IsSaving ? "Saving..." : "Save User")
+            @(IsSaving ? "Saving..." : "Add User")
 
         </button>
 
@@ -298,7 +392,15 @@
 
 
 @code {
+    
+    private string LoggedInTeam = string.Empty;
 
+    private bool CanChangeTeam =>
+        LoggedInTeam == "TechTeam";
+    private List<MenuItem> EligibleMenus =>
+        AvailableMenus
+            .Where(menu => GetAllowedMenuKeys().Contains(menu.MenuKey))
+            .ToList();
     private List<UserDetails> UserList = new();
     private List<RoleOption> RoleList = new();
 
@@ -314,22 +416,145 @@
     private string ErrorMessage = string.Empty;
     private HashSet<int> SelectedMenuIds = new();
 
+    private async Task LoadLoggedInTeam()
+    {
+        var authState =
+            await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+        var user = authState.User;
+
+        LoggedInTeam = user.Claims
+            .FirstOrDefault(c => c.Type == "Team")?.Value ?? string.Empty;
+
+        if (LoggedInTeam == "OperationTeam")
+        {
+            SelectedUser.Team = "OperationTeam";
+        }
+    }
+
+    private HashSet<string> GetAllowedMenuKeys()
+    {
+        var allowedMenus = new HashSet<string>();
+
+        var selectedRole = RoleList.FirstOrDefault(
+            r => r.RoleId == SelectedUser.RoleId);
+
+        if (selectedRole == null ||
+            string.IsNullOrWhiteSpace(SelectedUser.Team))
+        {
+            return allowedMenus;
+        }
+
+        string team = SelectedUser.Team;
+        string role = selectedRole.RoleName;
+
+        // Tech Team - Team Admin: All menus
+        if (team == "TechTeam" && role == "Team Admin")
+        {
+            allowedMenus = new HashSet<string>
+        {
+            "Dashboard",
+            "UploadBuild",
+            "BuildHistory",
+            "FieldReports",
+            "RolesManagement",
+            "UserManagement",
+            "Platform",
+            "DownloadHistory",
+            "ApprovalWorkflow"
+        };
+        }
+
+        // Tech Team - Team Member
+        else if (team == "TechTeam" && role == "Team Member")
+        {
+            allowedMenus = new HashSet<string>
+        {
+            "Dashboard",
+            "UploadBuild",
+            "ApprovalWorkflow",
+            "BuildHistory"
+        };
+        }
+
+        // Operational Team - Team Admin
+        else if (team == "OperationTeam" && role == "Team Admin")
+        {
+            allowedMenus = new HashSet<string>
+        {
+            "Dashboard",
+            "BuildHistory",
+            "FieldReports",
+            "UserManagement"
+        };
+        }
+
+        // Operational Team - Team Member
+        else if (team == "OperationTeam" && role == "Team Member")
+        {
+            allowedMenus = new HashSet<string>
+        {
+            "Dashboard",
+            "BuildHistory",
+            "FieldReports"
+        };
+        }
+
+        return allowedMenus;
+    }
+
+    private void OnTeamChanged(ChangeEventArgs e)
+    {
+        SelectedUser.Team = e.Value?.ToString() ?? "OperationTeam";
+
+        UpdateEligibleMenus();
+    }
+
+    private void OnRoleChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int roleId))
+            SelectedUser.RoleId = roleId;
+        else
+            SelectedUser.RoleId = 0;
+
+        UpdateEligibleMenus();
+    }
+
+    
+    // private List<UserDetails> FilteredUsers =>
+    //     UserList
+    //         .Where(u =>
+    //             string.IsNullOrWhiteSpace(SearchText) ||
+    //             u.FullName.Contains(
+    //                 SearchText.Trim(),
+    //                 StringComparison.OrdinalIgnoreCase) ||
+    //             u.Email.Contains(
+    //                 SearchText.Trim(),
+    //                 StringComparison.OrdinalIgnoreCase))
+    //         .ToList();
 
     private List<UserDetails> FilteredUsers =>
-        UserList
-            .Where(u =>
-                string.IsNullOrWhiteSpace(SearchText) ||
-                u.FullName.Contains(
-                    SearchText.Trim(),
-                    StringComparison.OrdinalIgnoreCase) ||
-                u.Email.Contains(
-                    SearchText.Trim(),
-                    StringComparison.OrdinalIgnoreCase))
-            .ToList();
+    UserList
+        .Where(u =>
+            // Team visibility restriction
+            (LoggedInTeam == "TechTeam" ||
+             u.Team == "OperationTeam") &&
+
+            // Search by name or email
+            (string.IsNullOrWhiteSpace(SearchText) ||
+             u.FullName.Contains(
+                 SearchText.Trim(),
+                 StringComparison.OrdinalIgnoreCase) ||
+             u.Email.Contains(
+                 SearchText.Trim(),
+                 StringComparison.OrdinalIgnoreCase))
+        )
+        .ToList();
 
 
     protected override async Task OnInitializedAsync()
     {
+        await LoadLoggedInTeam();
         await LoadRoles();
         await LoadUsers();
     }
@@ -386,11 +611,18 @@
                     u.created_at AS ""CreatedAt""
                 FROM users u
                 LEFT JOIN roles r ON r.roleid = u.role_id
-                ORDER BY u.id DESC;
+                  WHERE (@LoggedInTeam = 'TechTeam'
+                         OR u.team = 'OperationTeam')
+                    ORDER BY u.id DESC;
                 ";
 
+            // var result =
+            //     await connection.QueryAsync<UserDetails>(sql);
+
             var result =
-                await connection.QueryAsync<UserDetails>(sql);
+    await connection.QueryAsync<UserDetails>(
+        sql,
+        new { LoggedInTeam });
 
             UserList = result.ToList();
         }
@@ -407,7 +639,9 @@
         SelectedUser = new UserDetails
             {
                 IsActive = false,
-                InvitationStatus = "Pending"
+                InvitationStatus = "Pending",
+                Team = CanChangeTeam ? "OperationTeam" : "OperationTeam",
+                RoleId = 0
             };
 
         IsNewUser = true;
@@ -416,14 +650,34 @@
         ShowValidation = false;
         ErrorMessage = string.Empty;
 
-        // Clear previous menu selections
         SelectedMenuIds.Clear();
 
-        // Load available menus from database
         await LoadMenus();
 
         IsDrawerOpen = true;
     }
+    // private async Task OpenAddDrawer()
+    // {
+    //     SelectedUser = new UserDetails
+    //         {
+    //             IsActive = false,
+    //             InvitationStatus = "Pending"
+    //         };
+
+    //     IsNewUser = true;
+    //     DrawerTitle = "Add New User";
+
+    //     ShowValidation = false;
+    //     ErrorMessage = string.Empty;
+
+    //     // Clear previous menu selections
+    //     SelectedMenuIds.Clear();
+
+    //     // Load available menus from database
+    //     await LoadMenus();
+
+    //     IsDrawerOpen = true;
+    // }
 
 
     // Open Edit Drawer
@@ -443,6 +697,7 @@
             };
 
         IsNewUser = false;
+        
         DrawerTitle = "Edit User";
 
         ShowValidation = false;
@@ -455,9 +710,16 @@
         await LoadMenus();
 
         // Load menus assigned to this user
-        await LoadUserMenus(user.Id);
-
+        //await LoadUserMenus(user.Id);
+        UpdateEligibleMenus();
         IsDrawerOpen = true;
+    }
+
+    private void UpdateEligibleMenus()
+    {
+        SelectedMenuIds = EligibleMenus
+            .Select(menu => menu.MenuId)
+            .ToHashSet();
     }
 
     private async Task LoadUserMenus(int userId)
@@ -519,20 +781,29 @@
             return;
         }
 
+        // Force Operational Team for logged-in Operational Team users
+        if (!CanChangeTeam)
+        {
+            SelectedUser.Team = "OperationTeam";
+        }
+
         if (SelectedUser.Team != "TechTeam" &&
             SelectedUser.Team != "OperationTeam")
         {
             ErrorMessage = "Please select a valid team.";
             return;
         }
-
+        // Automatically assign eligible menus
+        SelectedMenuIds = EligibleMenus
+            .Select(menu => menu.MenuId)
+            .ToHashSet();
         try
         {
             IsSaving = true;
 
             await using var connection =
                 await DbConnectionFactory.CreateConnectionAsync();
-           
+
 
             if (IsNewUser)
             {
@@ -592,7 +863,7 @@
                             SelectedUser.Team,
                             SelectedUser.RoleId,
                             TokenHash = tokenHash
-                            
+
                         },
                         transaction);
 
@@ -661,29 +932,29 @@
                         WHERE id = @Id;
                     ";
 
-                                await connection.ExecuteAsync(updateSql, new
-                                {
-                                    SelectedUser.Id,
-                                    FullName = SelectedUser.FullName.Trim(),
-                                    Email = SelectedUser.Email.Trim(),
-                                    Team = SelectedUser.Team,
-                                    SelectedUser.RoleId,
-                                    SelectedUser.IsActive
-                                }, transaction);
+                    await connection.ExecuteAsync(updateSql, new
+                    {
+                        SelectedUser.Id,
+                        FullName = SelectedUser.FullName.Trim(),
+                        Email = SelectedUser.Email.Trim(),
+                        Team = SelectedUser.Team,
+                        SelectedUser.RoleId,
+                        SelectedUser.IsActive
+                    }, transaction);
 
-                                // Remove previously assigned menus
-                                const string deleteMenuSql = @"
+                    // Remove previously assigned menus
+                    const string deleteMenuSql = @"
                         DELETE FROM user_menu_permissions
                         WHERE user_id = @UserId;
                     ";
 
-                                await connection.ExecuteAsync(
-                                    deleteMenuSql,
-                                    new { UserId = SelectedUser.Id },
-                                    transaction);
+                    await connection.ExecuteAsync(
+                        deleteMenuSql,
+                        new { UserId = SelectedUser.Id },
+                        transaction);
 
-                                // Insert newly selected menus
-                                const string insertMenuSql = @"
+                    // Insert newly selected menus
+                    const string insertMenuSql = @"
                         INSERT INTO user_menu_permissions
                             (user_id, menu_id)
                         VALUES
@@ -775,7 +1046,7 @@
     }
 
     private List<MenuItem> AvailableMenus = new();
-    
+
 
     public class MenuItem
     {
@@ -797,11 +1068,11 @@
     }
 
     private async Task LoadMenus()
-{
-    await using var connection =
-        await DbConnectionFactory.CreateConnectionAsync();
+    {
+        await using var connection =
+            await DbConnectionFactory.CreateConnectionAsync();
 
-    const string sql = @"
+        const string sql = @"
         SELECT
             menu_id AS MenuId,
             menu_name AS MenuName,
@@ -813,7 +1084,7 @@
         ORDER BY display_order;
         ";
 
-    AvailableMenus = (await connection.QueryAsync<MenuItem>(sql)).ToList();
-}
+        AvailableMenus = (await connection.QueryAsync<MenuItem>(sql)).ToList();
+    }
 
 }

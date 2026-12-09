@@ -87,13 +87,13 @@
                             ✎
                         </button>
 
-                        <button type="button"
-                                title="Delete role"
-                                aria-label="Delete role"
-                                class="action-btn"
-                                @onclick="() => PromptDeleteRole(role)">
-                            <i class="bi bi-trash"></i>
-                        </button>
+                        @* <button type="button"
+                    title="Delete role"
+                    aria-label="Delete role"
+                    class="action-btn"
+                    @onclick="() => PromptDeleteRole(role)">
+                    <i class="bi bi-trash"></i>
+                    </button> *@
                     </div>
 
                 </div>
@@ -187,10 +187,11 @@
         <div class="form-group">
             <label>Role Status</label>
 
-            <div class="status-toggle">
+            <div class="status-toggle disabled-toggle">
                 <label class="switch">
                     <input type="checkbox"
-                           @bind="SelectedRole.IsActive" />
+                           @bind="SelectedRole.IsActive"
+                           disabled />
                     <span class="slider"></span>
                 </label>
 
@@ -198,6 +199,7 @@
                     @(SelectedRole.IsActive ? "Active" : "Inactive")
                 </span>
             </div>
+
         </div>
 
     </div>

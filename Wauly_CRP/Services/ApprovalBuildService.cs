@@ -1,6 +1,7 @@
 ﻿using Dapper;
 using Wauly_CRP.Data;
 using Wauly_CRP.Models;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace Wauly_CRP.Services;
 
@@ -110,7 +111,9 @@ public class ApprovalBuildService
                 ab.uploaded_by_role AS UploadedByRole,
                 ab.uploaded_by_team AS UploadedByTeam,
                 ab.rejection_reason AS RejectionReason,
-                ab.created_at AS CreatedAt
+                ab.approval_reason AS ApprovalReason,
+                ab.created_at AS CreatedAt,
+                COALESCE(NULLIF(ab.release_type, ''), 'Stable') AS ReleaseType
             FROM public.approval_builds ab
             INNER JOIN public.platforms p ON p.id = ab.platform_id
             WHERE (@StatusFilter IS NULL OR @StatusFilter = '' OR ab.status = @StatusFilter)
@@ -139,7 +142,9 @@ public class ApprovalBuildService
                 ab.uploaded_by_role AS UploadedByRole,
                 ab.uploaded_by_team AS UploadedByTeam,
                 ab.rejection_reason AS RejectionReason,
-                ab.created_at AS CreatedAt
+                ab.approval_reason AS ApprovalReason,
+                ab.created_at AS CreatedAt,
+                COALESCE(NULLIF(ab.release_type, ''), 'Stable') AS ReleaseType
             FROM public.approval_builds ab
             INNER JOIN public.platforms p ON p.id = ab.platform_id
             WHERE ab.id = @Id;
@@ -149,12 +154,14 @@ public class ApprovalBuildService
     }
 
     /// <summary>
-    /// Moves the build from approval_builds to release_builds inside a transaction.
+    /// Copies the build to release_builds and updates the approval_builds row to status 'Approved' inside a transaction.
     /// </summary>
-    public async Task<bool> ApproveAndMoveToReleaseBuildsAsync(int approvalBuildId)
+    public async Task<bool> ApproveAndMoveToReleaseBuildsAsync(int approvalBuildId, string? approvalReason = null)
     {
         await using var conn = await _dbFactory.CreateConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
+
+        var trimmedReason = string.IsNullOrWhiteSpace(approvalReason) ? null : approvalReason.Trim();
 
         const string insertReleaseSql = """
         INSERT INTO public.release_builds
@@ -164,7 +171,8 @@ public class ApprovalBuildService
             release_type,
             file_name,
             file_path,
-            release_notes
+            release_notes,
+            approval_reason
         )
         SELECT
             platform_id,
@@ -172,25 +180,37 @@ public class ApprovalBuildService
             COALESCE(NULLIF(release_type, ''), 'Stable'),
             file_name,
             file_path,
-            release_notes_file_path
-
+            release_notes_file_path,
+            @ApprovalReason
         FROM public.approval_builds
-        WHERE id = @Id;
+        WHERE id = @Id
+          AND status <> 'Approved';
         """;
 
-        var inserted = await conn.ExecuteAsync(insertReleaseSql, new { Id = approvalBuildId }, tx);
+        var inserted = await conn.ExecuteAsync(
+            insertReleaseSql,
+            new { Id = approvalBuildId, ApprovalReason = trimmedReason },
+            tx);
+
         if (inserted == 0)
         {
             await tx.RollbackAsync();
             return false;
         }
 
-        const string deleteApprovalSql = """
-        DELETE FROM public.approval_builds
+        const string markApprovedSql = """
+        UPDATE public.approval_builds
+        SET
+            status = 'Approved',
+            approval_reason = @ApprovalReason
         WHERE id = @Id;
         """;
 
-        await conn.ExecuteAsync(deleteApprovalSql, new { Id = approvalBuildId }, tx);
+        await conn.ExecuteAsync(
+            markApprovedSql,
+            new { Id = approvalBuildId, ApprovalReason = trimmedReason },
+            tx);
+
         await tx.CommitAsync();
         return true;
     }

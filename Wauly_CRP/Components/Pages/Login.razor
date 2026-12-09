@@ -50,6 +50,7 @@
                        class="form-control"
                        placeholder="you@waulite.com"
                        autocomplete="username"
+                       value="@Email"
                        required />
 
             </div>
@@ -92,6 +93,9 @@
     private NavigationManager NavigationManager { get; set; }
         = default!;
 
+    [SupplyParameterFromQuery(Name = "email")]
+    public string? Email { get; set; }
+   
     protected override async Task OnInitializedAsync()
     {
         var authState =

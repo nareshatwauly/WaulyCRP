@@ -6,15 +6,8 @@
 @using Wauly_CRP.Models
 @using Wauly_CRP.Services
 
-@using Microsoft.AspNetCore.Components.Authorization
-@using System.Security.Claims
-
 @inject DbConnectionFactory DbConnectionFactory
 @inject FieldReportService FieldReportService
-
-@inject AuthenticationStateProvider AuthenticationStateProvider
-@inject BuildDownloadService BuildDownloadService
-@inject NavigationManager NavigationManager
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -144,13 +137,6 @@ else
                     </div>
 
                     <div class="row align-items-center">
-                        @*  <div class="col-10 latest-build-version">
-                <a href="/download-build/@platform.Id"
-                class="latest-build-download-btn @platform.ButtonClass">
-                <i class="bi bi-download me-1"></i>
-                Download (@platform.FileExtension)
-                </a>
-                </div> *@
                         <div class="col-10 latest-build-version">
                             <a href="/download-build/@platform.Id"
                                class="latest-build-download-btn @platform.ButtonClass">
@@ -168,41 +154,52 @@ else
                         </div>
                     </div>
 
-
-
                 </div>
             }
         </div>
     </div>
 
-    <div class="build-history-section">
+    <div class="build-history-section dashboard-history-card">
 
-        <!-- Header -->
-        @*   <div class="build-history-header mb-3">
-    <h5 class="mb-0">Build History</h5>
-    </div> *@
-
+        <!-- Header & Search (matches DownloadHistory) -->
         <div class="build-history-header mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-            <h5 class="mb-0">Build History</h5>
+            <div>
+                <h5 class="mb-0 fw-semibold">Build History</h5>
+            </div>
 
-            <div class="platform-search">
-                <div class="input-group">
-                    <span class="input-group-text">
-                        <i class="bi bi-search"></i>
-                    </span>
-                    <input type="text"
-                           class="form-control"
-                           placeholder="Search by platform..."
-                           @bind="PlatformSearchText"
-                           @bind:event="oninput"
-                           @bind:after="ResetPage" />
-                </div>
+            <div class="search-box-wrapper">
+                <input type="text"
+                       class="search-box-input"
+                       placeholder="Search by platform, version, or release type..."
+                       @bind="_searchInput"
+                       @bind:event="oninput"
+                       @onkeydown="HandleSearchKeyDown" />
+
+                @if (!string.IsNullOrWhiteSpace(_searchInput))
+                {
+                    <button type="button"
+                            class="search-clear-btn"
+                            title="Clear"
+                            aria-label="Clear search"
+                            @onclick="ClearSearch">
+                        ×
+                    </button>
+                }
+
+                <button type="button"
+                        class="search-lens-btn"
+                        title="Search"
+                        aria-label="Search"
+                        @onclick="ApplySearch">
+                    <i class="bi bi-search"></i>
+                </button>
             </div>
         </div>
-        <!-- Table -->
-        <div class="build-history-scroll">
 
-            <table class="table table-striped table-bordered align-middle">
+        <!-- Table -->
+        <div class="dashboard-history-scroll">
+
+            <table class="table table-hover align-middle dashboard-history-table">
 
                 <thead class="latest-builds-header">
                     <tr>
@@ -210,10 +207,10 @@ else
                         <th>Version</th>
                         <th>Release Type</th>
                         <th>Status</th>
-                        <th>Release Notes</th>
+                        <th class="text-center">Release Notes</th>
                         <th>Uploaded On</th>
-                        <th>Field Reports</th>
-                        <th>Download</th>
+                        <th class="text-center">Field Reports</th>
+                        <th class="text-center">Download</th>
                     </tr>
                 </thead>
 
@@ -221,33 +218,32 @@ else
 
                     @if (FilteredBuilds.Count > 0)
                     {
-                        @foreach (var build in FilteredBuilds
-                       .Skip((CurrentPage - 1) * PageSize)
-                       .Take(PageSize))
+                        @foreach (var build in PagedBuilds)
                         {
                             <tr>
+                                <td class="fw-medium">@build.PlatformName</td>
 
-                                <td>@build.PlatformName</td>
-
-                                <td>@build.Version</td>
+                                <td><span class="fw-semibold">@build.Version</span></td>
 
                                 <td>
-                                    @if (build.ReleaseType == "Stable")
+                                    @if (string.Equals(build.ReleaseType, "Stable", StringComparison.OrdinalIgnoreCase))
                                     {
-                                        <span class="badge bg-success">
+                                        <span class="badge rounded-pill bg-success">
                                             Stable
                                         </span>
                                     }
                                     else
                                     {
-                                        <span class="badge bg-warning text-dark">
+                                        <span class="badge rounded-pill bg-warning text-dark">
                                             Beta
                                         </span>
                                     }
                                 </td>
 
                                 <td>
-                                    @build.Status
+                                    <span class="badge bg-light text-dark border">
+                                        @build.Status
+                                    </span>
                                 </td>
 
                                 <!-- Release Notes -->
@@ -258,9 +254,7 @@ else
                                            class="btn btn-sm btn-outline-primary"
                                            title="Download Release Notes"
                                            aria-label="Download Release Notes">
-
                                             <i class="bi bi-file-earmark-arrow-down"></i>
-
                                         </a>
                                     }
                                     else
@@ -270,13 +264,12 @@ else
                                 </td>
 
                                 <!-- Uploaded At -->
-                                <td>
-                                    @build.UploadedAt.ToString("dd-MM-yyyy HH:mm tt")
+                                <td class="text-nowrap">
+                                    @build.UploadedAt.ToString("dd-MM-yyyy hh:mm tt")
                                 </td>
 
                                 <!-- Field Reports -->
-                                <td class="text-center">
-
+                                <td class="text-center text-nowrap">
                                     @{
                                         var reportCount =
                                         fieldReportCounts.TryGetValue(
@@ -288,46 +281,30 @@ else
 
                                     <a class="btn btn-outline-info btn-sm"
                                        href="/field-reports/@build.Id">
-
                                         <i class="bi bi-clipboard-data me-1"></i>
                                         Field Reports (@reportCount)
-
                                     </a>
 
                                     <AuthorizeView Policy="OperationTeamOnly">
                                         <Authorized>
-
                                             <a class="btn btn-outline-success btn-sm ms-1"
                                                href="/field-report/new/@build.Id"
                                                title="Submit Field Report">
-
                                                 <i class="bi bi-plus-circle me-1"></i>
                                                 Add New
-
                                             </a>
-
                                         </Authorized>
                                     </AuthorizeView>
-
                                 </td>
 
                                 <!-- Download -->
-                                @* <td class="text-center">
-                    <a class="btn btn-primary btn-sm"
-                    href="/download-build/@build.Id">
-                    <i class="bi bi-download me-1"></i>
-                    Download
-                    </a>
-                    </td> *@
-
-                                <td class="text-center">
+                                <td class="text-center text-nowrap">
                                     <a class="btn btn-primary btn-sm"
                                        href="/download-build/@build.Id">
                                         <i class="bi bi-download me-1"></i>
                                         Download
                                     </a>
                                 </td>
-
                             </tr>
                         }
                     }
@@ -336,7 +313,9 @@ else
                         <tr>
                             <td colspan="8" class="text-center text-muted py-4">
                                 <i class="bi bi-inbox me-2"></i>
-                                No builds found for the selected platform.
+                                @(string.IsNullOrWhiteSpace(_appliedSearch)
+                                    ? "No builds found."
+                                    : $"No builds match \"{_appliedSearch}\".")
                             </td>
                         </tr>
                     }
@@ -350,93 +329,78 @@ else
         <!-- Pagination -->
         @if (FilteredBuilds.Count > 0)
         {
-            <div class="build-pagination">
+            <div class="dashboard-pagination-bar">
 
                 <!-- Records Information -->
-                <div class="pagination-info">
+                <div class="text-muted small">
                     Showing
-                    <strong>@((CurrentPage - 1) * PageSize + 1)</strong>
+                    <strong class="text-dark">@StartRecord</strong>
                     to
-                    <strong>@Math.Min(CurrentPage * PageSize, FilteredBuilds.Count)</strong>
+                    <strong class="text-dark">@EndRecord</strong>
                     of
-                    <strong>@FilteredBuilds.Count</strong>
+                    <strong class="text-dark">@FilteredBuilds.Count</strong>
                     records
                 </div>
 
-                <!-- Page Size -->
-                <div class="pagination-size">
+                <div class="dashboard-pagination-controls">
 
-                    <span>Rows per page:</span>
+                    <!-- Page Size -->
+                    <div class="dashboard-page-size">
+                        <label for="dashboardPageSizeSelect" class="small text-muted mb-0">
+                            Rows per page:
+                        </label>
+                        <select id="dashboardPageSizeSelect"
+                                class="form-select form-select-sm"
+                                style="width: 78px;"
+                                @bind="PageSize"
+                                @bind:after="ResetPage">
+                            <option value="10">10</option>
+                            <option value="25">25</option>
+                            <option value="50">50</option>
+                        </select>
+                    </div>
 
-                    <select class="form-select form-select-sm"
-                            style="width: 75px;"
-                            @bind="PageSize"
-                            @bind:after="ResetPage">
+                    <!-- Page Navigation -->
+                    @if (TotalPages > 1)
+                    {
+                        <nav aria-label="Build history pagination">
+                            <ul class="pagination pagination-sm mb-0">
+                                <li class="page-item @(CurrentPage <= 1 ? "disabled" : "")">
+                                    <button type="button"
+                                            class="page-link"
+                                            disabled="@(CurrentPage <= 1)"
+                                            @onclick="PreviousPage">
+                                        <i class="bi bi-chevron-left"></i>
+                                        Previous
+                                    </button>
+                                </li>
 
-                        <option value="10">10</option>
-                        <option value="25">25</option>
-                        <option value="50">50</option>
+                                @for (int i = 1; i <= TotalPages; i++)
+                                {
+                                    var pageNumber = i;
+                                    <li class="page-item @(CurrentPage == pageNumber ? "active" : "")">
+                                        <button type="button"
+                                                class="page-link"
+                                                @onclick="() => GoToPage(pageNumber)">
+                                            @pageNumber
+                                        </button>
+                                    </li>
+                                }
 
-                    </select>
+                                <li class="page-item @(CurrentPage >= TotalPages ? "disabled" : "")">
+                                    <button type="button"
+                                            class="page-link"
+                                            disabled="@(CurrentPage >= TotalPages)"
+                                            @onclick="NextPage">
+                                        Next
+                                        <i class="bi bi-chevron-right"></i>
+                                    </button>
+                                </li>
+                            </ul>
+                        </nav>
+                    }
 
                 </div>
-
-                <!-- Page Navigation -->
-                <nav aria-label="Build history pagination">
-
-                    <ul class="pagination mb-0">
-
-                        <!-- Previous -->
-                        <li class="page-item @(CurrentPage == 1 ? "disabled" : "")">
-
-                            <button type="button"
-                                    class="page-link"
-                                    disabled="@(CurrentPage == 1)"
-                                    @onclick="PreviousPage">
-
-                                <i class="bi bi-chevron-left"></i>
-                                Previous
-
-                            </button>
-
-                        </li>
-
-                        <!-- Page Numbers -->
-                        @for (int i = 1; i <= TotalPages; i++)
-                        {
-                            var pageNumber = i;
-
-                            <li class="page-item @(CurrentPage == pageNumber ? "active" : "")">
-
-                                <button type="button"
-                                        class="page-link"
-                                        @onclick="() => GoToPage(pageNumber)">
-
-                                    @pageNumber
-
-                                </button>
-
-                            </li>
-                        }
-
-                        <!-- Next -->
-                        <li class="page-item @(CurrentPage == TotalPages ? "disabled" : "")">
-
-                            <button type="button"
-                                    class="page-link"
-                                    disabled="@(CurrentPage == TotalPages)"
-                                    @onclick="NextPage">
-
-                                Next
-                                <i class="bi bi-chevron-right"></i>
-
-                            </button>
-
-                        </li>
-
-                    </ul>
-
-                </nav>
 
             </div>
         }
@@ -447,35 +411,57 @@ else
 
 @code {
     private List<DashboardItem> builds = new();
-
     private List<LatestBuildItem> latestBuilds = new();
-
     private Dictionary<int, int> fieldReportCounts = new();
 
     private bool isLoading = true;
     private string errorMessage = "";
 
     private int CurrentPage = 1;
-
     private int PageSize = 10;
 
-    private string PlatformSearchText = "";
+    private string _searchInput = string.Empty;
+    private string _appliedSearch = string.Empty;
 
-    private List<DashboardItem> FilteredBuilds =>
-        string.IsNullOrWhiteSpace(PlatformSearchText)
-            ? builds
-            : builds
-                .Where(x => !string.IsNullOrWhiteSpace(x.PlatformName) &&
-                            x.PlatformName.Contains(
-                                PlatformSearchText.Trim(),
-                                StringComparison.OrdinalIgnoreCase))
+    private List<DashboardItem> FilteredBuilds
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_appliedSearch))
+                return builds;
+
+            var term = _appliedSearch.Trim();
+
+            return builds
+                .Where(x =>
+                    (!string.IsNullOrWhiteSpace(x.PlatformName) &&
+                     x.PlatformName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(x.Version) &&
+                     x.Version.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(x.ReleaseType) &&
+                     x.ReleaseType.Contains(term, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
+        }
+    }
 
-    // Calculate total pages
     private int TotalPages =>
-    (int)Math.Ceiling((double)FilteredBuilds.Count / PageSize);
+        FilteredBuilds.Count == 0
+            ? 1
+            : (int)Math.Ceiling(FilteredBuilds.Count / (double)PageSize);
 
-    // Previous page
+    private IEnumerable<DashboardItem> PagedBuilds =>
+        FilteredBuilds
+            .Skip((CurrentPage - 1) * PageSize)
+            .Take(PageSize);
+
+    private int StartRecord =>
+        FilteredBuilds.Count == 0
+            ? 0
+            : ((CurrentPage - 1) * PageSize) + 1;
+
+    private int EndRecord =>
+        Math.Min(CurrentPage * PageSize, FilteredBuilds.Count);
+
     private void PreviousPage()
     {
         if (CurrentPage > 1)
@@ -484,7 +470,6 @@ else
         }
     }
 
-    // Next page
     private void NextPage()
     {
         if (CurrentPage < TotalPages)
@@ -493,19 +478,40 @@ else
         }
     }
 
-    // Navigate to selected page
     private void GoToPage(int page)
     {
-        if (page >= 1 && page <= TotalPages)
+        if (page < 1 || page > TotalPages || page == CurrentPage)
         {
-            CurrentPage = page;
+            return;
         }
+
+        CurrentPage = page;
     }
 
-    // Reset when page size changes
     private void ResetPage()
     {
         CurrentPage = 1;
+    }
+
+    private void ApplySearch()
+    {
+        _appliedSearch = _searchInput.Trim();
+        CurrentPage = 1;
+    }
+
+    private void ClearSearch()
+    {
+        _searchInput = string.Empty;
+        _appliedSearch = string.Empty;
+        CurrentPage = 1;
+    }
+
+    private void HandleSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            ApplySearch();
+        }
     }
 
     protected override async Task OnInitializedAsync()
@@ -542,7 +548,8 @@ else
             builds = (await connection.QueryAsync<DashboardItem>(sql))
                 .ToList();
 
-            // Load Field Report counts for all builds in a single query
+            CurrentPage = 1;
+
             if (builds.Count > 0)
             {
                 fieldReportCounts =
@@ -662,94 +669,26 @@ else
     private class LatestBuildItem
     {
         public int Id { get; set; }
-
         public string PlatformName { get; set; } = "";
-
         public string Version { get; set; } = "";
-
         public string FileExtension { get; set; } = "";
-
         public string Icon { get; set; } = "";
-
         public string CssClass { get; set; } = "";
-
         public string ButtonClass { get; set; } = "";
-
         public DateTime UploadedAt { get; set; }
-
         public string? ReleaseNotes { get; set; }
     }
 
     private class DashboardItem
     {
         public int Id { get; set; }
-
         public string PlatformName { get; set; } = "";
-
         public string Version { get; set; } = "";
-
         public string FileName { get; set; } = "";
-
         public string FilePath { get; set; } = "";
-
         public string? ReleaseNotes { get; set; }
-
         public string ReleaseType { get; set; } = "";
-
         public string Status { get; set; } = "";
-
         public DateTime UploadedAt { get; set; }
-    }
-
-    private async Task HandleLatestDownloadAsync(LatestBuildItem item)
-    {
-        await RecordDownloadAsync(
-            buildId: item.Id,
-            buildVersion: item.Version,
-            platformName: item.PlatformName);
-
-        NavigationManager.NavigateTo($"/download-build/{item.Id}", forceLoad: true);
-    }
-
-    private async Task HandleHistoryDownloadAsync(DashboardItem build)
-    {
-        await RecordDownloadAsync(
-            buildId: build.Id,
-            buildVersion: build.Version,
-            platformName: build.PlatformName);
-
-        NavigationManager.NavigateTo($"/download-build/{build.Id}", forceLoad: true);
-    }
-
-    private async Task RecordDownloadAsync(int buildId, string buildVersion, string platformName)
-    {
-        try
-        {
-            var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-            var user = authState.User;
-
-            var userName = user.Identity?.Name
-                ?? user.FindFirst(ClaimTypes.Name)?.Value
-                ?? user.FindFirst("name")?.Value
-                ?? "Unknown User";
-
-            var userRole = user.FindFirst(ClaimTypes.Role)?.Value
-                ?? user.FindFirst("role")?.Value
-                ?? string.Empty;
-
-            await BuildDownloadService.LogDownloadAsync(new BuildDownloadHistory
-                {
-                    DownloadedBy = userName,
-                    UserRole = userRole,
-                    BuildId = buildId,
-                    BuildVersion = buildVersion,
-                    PlatformName = platformName,
-                    DownloadedAt = DateTime.UtcNow
-                });
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine("Error recording build download: " + ex.Message);
-        }
     }
 }

@@ -13,7 +13,37 @@
                 Operations <span>/</span> Download history
             </div>
             <h3>Build download history</h3>
-            <p>Track builds downloaded by the Operations Team</p>
+            <p>Track builds downloaded by the respective teams</p>
+        </div>
+    </div>
+
+    <div class="d-flex justify-content-end align-items-center gap-2 mb-3 flex-wrap">
+        <div class="search-box-wrapper">
+            <input type="text"
+                   class="search-box-input"
+                   placeholder="Search by user, team, role, platform, or version..."
+                   @bind="_searchInput"
+                   @bind:event="oninput"
+                   @onkeydown="HandleSearchKeyDown" />
+
+            @if (!string.IsNullOrWhiteSpace(_searchInput))
+            {
+                <button type="button"
+                        class="search-clear-btn"
+                        title="Clear"
+                        aria-label="Clear search"
+                        @onclick="ClearSearch">
+                    ×
+                </button>
+            }
+
+            <button type="button"
+                    class="search-lens-btn"
+                    title="Search"
+                    aria-label="Search"
+                    @onclick="ApplySearch">
+                <i class="bi bi-search"></i>
+            </button>
         </div>
     </div>
 
@@ -21,9 +51,13 @@
     {
         <div class="empty-roles">Loading download history...</div>
     }
-    else if (_history.Count == 0)
+    else if (FilteredHistory.Count == 0)
     {
-        <div class="empty-roles">No build downloads recorded yet.</div>
+        <div class="empty-roles">
+            @(string.IsNullOrWhiteSpace(_appliedSearch)
+                ? "No build downloads recorded yet."
+                : $"No download history records match \"{_appliedSearch}\".")
+        </div>
     }
     else
     {
@@ -32,6 +66,7 @@
                 <thead>
                     <tr>
                         <th>Downloaded By</th>
+                        <th>Team</th>
                         <th>Role</th>
                         <th>Platform</th>
                         <th>Build Version</th>
@@ -39,11 +74,14 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var item in _history)
+                    @foreach (var item in PagedHistory)
                     {
                         <tr @key="item.Id">
                             <td>
                                 <div class="user-name">@item.DownloadedBy</div>
+                            </td>
+                            <td>
+                                @(string.IsNullOrWhiteSpace(item.Team) ? "-" : item.Team)
                             </td>
                             <td>
                                 <span class="user-role">@(string.IsNullOrWhiteSpace(item.UserRole) ? "-" : item.UserRole)</span>
@@ -56,11 +94,100 @@
                 </tbody>
             </table>
         </div>
+
+        @if (TotalPages > 1)
+        {
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+                <small class="text-muted">
+                    Showing @StartRecord–@EndRecord of @FilteredHistory.Count records
+                </small>
+
+                <nav aria-label="Download history pagination">
+                    <ul class="pagination pagination-sm mb-0">
+                        <li class="page-item @(_currentPage <= 1 ? "disabled" : "")">
+                            <button type="button"
+                                    class="page-link"
+                                    @onclick="() => GoToPage(_currentPage - 1)"
+                                    disabled="@(_currentPage <= 1)">
+                                Previous
+                            </button>
+                        </li>
+
+                        @for (int pageNum = 1; pageNum <= TotalPages; pageNum++)
+                        {
+                            var p = pageNum;
+                            <li class="page-item @(p == _currentPage ? "active" : "")">
+                                <button type="button"
+                                        class="page-link"
+                                        @onclick="() => GoToPage(p)">
+                                    @p
+                                </button>
+                            </li>
+                        }
+
+                        <li class="page-item @(_currentPage >= TotalPages ? "disabled" : "")">
+                            <button type="button"
+                                    class="page-link"
+                                    @onclick="() => GoToPage(_currentPage + 1)"
+                                    disabled="@(_currentPage >= TotalPages)">
+                                Next
+                            </button>
+                        </li>
+                    </ul>
+                </nav>
+            </div>
+        }
     }
 </div>
 
 @code {
+    private const int PageSize = 10;
+
     private List<BuildDownloadHistory>? _history;
+    private string _searchInput = string.Empty;
+    private string _appliedSearch = string.Empty;
+    private int _currentPage = 1;
+
+    private List<BuildDownloadHistory> FilteredHistory
+    {
+        get
+        {
+            if (_history is null)
+                return new List<BuildDownloadHistory>();
+
+            if (string.IsNullOrWhiteSpace(_appliedSearch))
+                return _history;
+
+            var term = _appliedSearch.Trim();
+
+            return _history
+                .Where(x =>
+                    (!string.IsNullOrWhiteSpace(x.DownloadedBy) && x.DownloadedBy.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(x.Team) && x.Team.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(x.UserRole) && x.UserRole.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(x.PlatformName) && x.PlatformName.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrWhiteSpace(x.BuildVersion) && x.BuildVersion.Contains(term, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+    }
+
+    private int TotalPages =>
+        FilteredHistory.Count == 0
+            ? 1
+            : (int)Math.Ceiling(FilteredHistory.Count / (double)PageSize);
+
+    private IEnumerable<BuildDownloadHistory> PagedHistory =>
+        FilteredHistory
+            .Skip((_currentPage - 1) * PageSize)
+            .Take(PageSize);
+
+    private int StartRecord =>
+        FilteredHistory.Count == 0
+            ? 0
+            : ((_currentPage - 1) * PageSize) + 1;
+
+    private int EndRecord =>
+        Math.Min(_currentPage * PageSize, FilteredHistory.Count);
 
     protected override async Task OnInitializedAsync()
     {
@@ -71,5 +198,35 @@
     {
         var items = await BuildDownloadService.GetDownloadHistoryAsync(operationsTeamOnly: false);
         _history = items.ToList();
+        _currentPage = 1;
+    }
+
+    private void ApplySearch()
+    {
+        _appliedSearch = _searchInput.Trim();
+        _currentPage = 1;
+    }
+
+    private void ClearSearch()
+    {
+        _searchInput = string.Empty;
+        _appliedSearch = string.Empty;
+        _currentPage = 1;
+    }
+
+    private void HandleSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            ApplySearch();
+        }
+    }
+
+    private void GoToPage(int page)
+    {
+        if (page < 1 || page > TotalPages || page == _currentPage)
+            return;
+
+        _currentPage = page;
     }
 }

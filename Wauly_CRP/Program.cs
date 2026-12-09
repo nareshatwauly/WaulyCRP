@@ -380,11 +380,85 @@ app.MapGet(
 
 app.MapGet("/logout-and-login", async (HttpContext context) =>
 {
+    var email = context.Request.Query["email"].ToString();
+
+    // Keep your existing logout logic here
     await context.SignOutAsync(
         CookieAuthenticationDefaults.AuthenticationScheme);
 
-    return Results.Redirect("/login");
-}).AllowAnonymous();
+    // Preserve email while redirecting
+    var loginUrl = "/login";
+
+    if (!string.IsNullOrWhiteSpace(email))
+    {
+        loginUrl += "?email=" + Uri.EscapeDataString(email);
+    }
+
+    context.Response.Redirect(loginUrl);
+});
+
+// Download unapproved/pending/rejected build from Azure Blob Storage for Team Admin & log download history once
+app.MapGet(
+    "/download-approval-build/{approvalBuildId:int}",
+    async Task<IResult> (
+        int approvalBuildId,
+        HttpContext httpContext,
+        ApprovalBuildService approvalBuildService,
+        BlobStorageService blobStorageService,
+        BuildDownloadService downloadService) =>
+    {
+        var user = httpContext.User;
+        var isTeamAdmin = user.Identity?.IsAuthenticated == true
+                          && user.IsInRole("Team Admin")
+                          && !user.IsInRole("Team Member");
+
+        if (!isTeamAdmin)
+        {
+            return Results.Forbid();
+        }
+
+        var approvalBuild = await approvalBuildService.GetByIdAsync(approvalBuildId);
+        if (approvalBuild == null || string.IsNullOrWhiteSpace(approvalBuild.FilePath))
+        {
+            return Results.NotFound("Approval build file not found.");
+        }
+
+        var fileStream = await blobStorageService.DownloadAsync(approvalBuild.FilePath);
+        if (fileStream == null)
+        {
+            return Results.NotFound("Build file not found in storage.");
+        }
+
+        var userRole = user.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
+        var userName = user.Identity?.Name
+            ?? user.FindFirst(ClaimTypes.Name)?.Value
+            ?? "Unknown User";
+
+        var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        int? userId = int.TryParse(userIdClaim, out var parsedUserId) ? parsedUserId : null;
+
+        await downloadService.LogDownloadAsync(new BuildDownloadHistory
+        {
+            UserId = userId,
+            DownloadedBy = userName,
+            UserRole = userRole,
+            BuildId = approvalBuild.Id,
+            BuildVersion = approvalBuild.Version,
+            PlatformId = approvalBuild.PlatformId,
+            PlatformName = approvalBuild.PlatformName,
+            DownloadedAt = DateTime.UtcNow
+        });
+
+        var downloadFileName = string.IsNullOrWhiteSpace(approvalBuild.FileName)
+            ? Path.GetFileName(approvalBuild.FilePath)
+            : approvalBuild.FileName;
+
+        return Results.File(
+            fileStream,
+            contentType: "application/octet-stream",
+            fileDownloadName: downloadFileName);
+    })
+    .RequireAuthorization(policy => policy.RequireRole("Team Admin"));
 
 // Blazor application
 app.MapRazorComponents<App>()

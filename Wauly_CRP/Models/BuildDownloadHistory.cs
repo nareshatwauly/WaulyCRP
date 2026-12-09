@@ -6,6 +6,7 @@ public class BuildDownloadHistory
     public int? UserId { get; set; }
     public string DownloadedBy { get; set; } = string.Empty;
     public string? UserRole { get; set; }
+    public string? Team { get; set; }
     public int? BuildId { get; set; }
     public string BuildVersion { get; set; } = string.Empty;
     public int? PlatformId { get; set; }
