@@ -75,4 +75,26 @@ public class BuildDownloadService
 
         return await conn.QueryAsync<BuildDownloadHistory>(sql);
     }
+
+    public async Task<bool> HasDownloadedAsync(int userId, int buildId)
+    {
+        await using var conn = await _dbFactory.CreateConnectionAsync();
+
+        const string sql = """
+        SELECT EXISTS (
+            SELECT 1
+            FROM public.build_download_history
+            WHERE user_id = @UserId
+              AND build_id = @BuildId
+        );
+        """;
+
+        return await conn.ExecuteScalarAsync<bool>(
+            sql,
+            new
+            {
+                UserId = userId,
+                BuildId = buildId
+            });
+    }
 }

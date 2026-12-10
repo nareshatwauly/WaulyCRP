@@ -148,6 +148,26 @@
         </Authorized>
     </AuthorizeView>
 
+    <!-- Hardware Details Master: OperationTeam only -->
+    <AuthorizeView Policy="OperationTeamOnly">
+        <Authorized>
+            @if (AllowedMenuIds.Contains(10))
+            {
+                <div class="crp-nav-item">
+                    <NavLink class="crp-nav-link"
+                             href="hardware-details"
+                             Match="NavLinkMatch.All">
+
+                        <span class="bi bi-cpu crp-nav-icon"
+                              aria-hidden="true"></span>
+
+                        <span>Hardware Details</span>
+                    </NavLink>
+                </div>
+            }
+        </Authorized>
+    </AuthorizeView>
+
 </nav>
 
     @code {

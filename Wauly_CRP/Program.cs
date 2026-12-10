@@ -30,6 +30,7 @@ builder.Services.AddScoped<AppAuthenticationService>();
 builder.Services.AddScoped<FieldReportService>();
 builder.Services.AddScoped<BuildDownloadService>();
 builder.Services.AddScoped<ApprovalBuildService>();
+builder.Services.AddScoped<HardwareDetailService>();
 
 // Password hashing
 builder.Services.AddSingleton<PasswordHasher<ApplicationUser>>();

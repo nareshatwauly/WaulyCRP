@@ -113,7 +113,9 @@ public class ApprovalBuildService
                 ab.rejection_reason AS RejectionReason,
                 ab.approval_reason AS ApprovalReason,
                 ab.created_at AS CreatedAt,
-                COALESCE(NULLIF(ab.release_type, ''), 'Stable') AS ReleaseType
+                COALESCE(NULLIF(ab.release_type, ''), 'Stable') AS ReleaseType,
+                         approved_by AS ApprovedBy,
+            approved_at AS ApprovedAt
             FROM public.approval_builds ab
             INNER JOIN public.platforms p ON p.id = ab.platform_id
             WHERE (@StatusFilter IS NULL OR @StatusFilter = '' OR ab.status = @StatusFilter)
@@ -144,7 +146,9 @@ public class ApprovalBuildService
                 ab.rejection_reason AS RejectionReason,
                 ab.approval_reason AS ApprovalReason,
                 ab.created_at AS CreatedAt,
-                COALESCE(NULLIF(ab.release_type, ''), 'Stable') AS ReleaseType
+                COALESCE(NULLIF(ab.release_type, ''), 'Stable') AS ReleaseType,
+             approved_by AS ApprovedBy,
+            approved_at AS ApprovedAt
             FROM public.approval_builds ab
             INNER JOIN public.platforms p ON p.id = ab.platform_id
             WHERE ab.id = @Id;
@@ -156,40 +160,108 @@ public class ApprovalBuildService
     /// <summary>
     /// Copies the build to release_builds and updates the approval_builds row to status 'Approved' inside a transaction.
     /// </summary>
-    public async Task<bool> ApproveAndMoveToReleaseBuildsAsync(int approvalBuildId, string? approvalReason = null)
+    //public async Task<bool> ApproveAndMoveToReleaseBuildsAsync(int approvalBuildId, string? approvalReason = null)
+    //{
+    //    await using var conn = await _dbFactory.CreateConnectionAsync();
+    //    await using var tx = await conn.BeginTransactionAsync();
+
+    //    var trimmedReason = string.IsNullOrWhiteSpace(approvalReason) ? null : approvalReason.Trim();
+
+    //    const string insertReleaseSql = """
+    //    INSERT INTO public.release_builds
+    //    (
+    //        platform_id,
+    //        version,
+    //        release_type,
+    //        file_name,
+    //        file_path,
+    //        release_notes,
+    //        approval_reason
+    //    )
+    //    SELECT
+    //        platform_id,
+    //        version,
+    //        COALESCE(NULLIF(release_type, ''), 'Stable'),
+    //        file_name,
+    //        file_path,
+    //        release_notes_file_path,
+    //        @ApprovalReason
+    //    FROM public.approval_builds
+    //    WHERE id = @Id
+    //      AND status <> 'Approved';
+    //    """;
+
+    //    var inserted = await conn.ExecuteAsync(
+    //        insertReleaseSql,
+    //        new { Id = approvalBuildId, ApprovalReason = trimmedReason },
+    //        tx);
+
+    //    if (inserted == 0)
+    //    {
+    //        await tx.RollbackAsync();
+    //        return false;
+    //    }
+
+    //    const string markApprovedSql = """
+    //    UPDATE public.approval_builds
+    //    SET
+    //        status = 'Approved',
+    //        approval_reason = @ApprovalReason
+    //    WHERE id = @Id;
+    //    """;
+
+    //    await conn.ExecuteAsync(
+    //        markApprovedSql,
+    //        new { Id = approvalBuildId, ApprovalReason = trimmedReason },
+    //        tx);
+
+    //    await tx.CommitAsync();
+    //    return true;
+    //}
+
+    public async Task<bool> ApproveAndMoveToReleaseBuildsAsync(
+    int approvalBuildId,
+    string? approvalReason,
+    string? approvedBy)
     {
         await using var conn = await _dbFactory.CreateConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
 
-        var trimmedReason = string.IsNullOrWhiteSpace(approvalReason) ? null : approvalReason.Trim();
+        var trimmedReason = string.IsNullOrWhiteSpace(approvalReason)
+            ? null
+            : approvalReason.Trim();
 
         const string insertReleaseSql = """
-        INSERT INTO public.release_builds
-        (
-            platform_id,
-            version,
-            release_type,
-            file_name,
-            file_path,
-            release_notes,
-            approval_reason
-        )
-        SELECT
-            platform_id,
-            version,
-            COALESCE(NULLIF(release_type, ''), 'Stable'),
-            file_name,
-            file_path,
-            release_notes_file_path,
-            @ApprovalReason
-        FROM public.approval_builds
-        WHERE id = @Id
-          AND status <> 'Approved';
-        """;
+    INSERT INTO public.release_builds
+    (
+        platform_id,
+        version,
+        release_type,
+        file_name,
+        file_path,
+        release_notes,
+        approval_reason
+    )
+    SELECT
+        platform_id,
+        version,
+        COALESCE(NULLIF(release_type, ''), 'Stable'),
+        file_name,
+        file_path,
+        release_notes_file_path,
+        @ApprovalReason
+    FROM public.approval_builds
+    WHERE id = @Id
+      AND status <> 'Approved';
+    """;
 
         var inserted = await conn.ExecuteAsync(
             insertReleaseSql,
-            new { Id = approvalBuildId, ApprovalReason = trimmedReason },
+            new
+            {
+                Id = approvalBuildId,
+                ApprovalReason = trimmedReason
+            },
             tx);
 
         if (inserted == 0)
@@ -199,23 +271,31 @@ public class ApprovalBuildService
         }
 
         const string markApprovedSql = """
-        UPDATE public.approval_builds
-        SET
-            status = 'Approved',
-            approval_reason = @ApprovalReason
-        WHERE id = @Id;
-        """;
+    UPDATE public.approval_builds
+    SET
+        status = 'Approved',
+        approval_reason = @ApprovalReason,
+        approved_by = @ApprovedBy,
+        approved_at = NOW()
+    WHERE id = @Id;
+    """;
 
         await conn.ExecuteAsync(
             markApprovedSql,
-            new { Id = approvalBuildId, ApprovalReason = trimmedReason },
+            new
+            {
+                Id = approvalBuildId,
+                ApprovalReason = trimmedReason,
+                ApprovedBy = approvedBy
+            },
             tx);
 
         await tx.CommitAsync();
         return true;
     }
 
-    public async Task RejectBuildAsync(int approvalBuildId, string? reason)
+    public async Task RejectBuildAsync(int approvalBuildId, string? reason,
+    string? rejectedBy)
     {
         await using var conn = await _dbFactory.CreateConnectionAsync();
 
@@ -223,14 +303,17 @@ public class ApprovalBuildService
             UPDATE public.approval_builds
             SET
                 status = 'Rejected',
-                rejection_reason = @RejectionReason
+                rejection_reason = @RejectionReason,
+            approved_by = @RejectedBy,
+                approved_at = NOW()
             WHERE id = @Id;
             """;
 
         await conn.ExecuteAsync(sql, new
         {
             Id = approvalBuildId,
-            RejectionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+            RejectionReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
+            ApprovedBy = rejectedBy
         });
     }
 }

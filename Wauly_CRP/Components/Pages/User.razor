@@ -309,28 +309,41 @@
             </div>
         </div> *@
 
-    <div class="form-group">
-        <label>Menu Access</label>
+        <div class="form-group">
+            <label>Menu Access</label>
 
-        @if (EligibleMenus.Any())
-        {
-            <div class="menu-access-list">
-                @foreach (var menu in EligibleMenus)
-                {
-                    <div class="d-flex align-items-center mb-2">
-                        <i class="bi bi-check-circle-fill text-success me-2"></i>
-                        <span>@menu.MenuName</span>
-                    </div>
-                }
-            </div>
-        }
-        else
-        {
-            <small class="text-muted">
-                Select a team and role to view eligible menus.
-            </small>
-        }
-    </div>
+            @if (EligibleMenus.Any())
+            {
+                <div class="menu-access-list">
+                    @foreach (var menu in EligibleMenus)
+                    {
+                        <div class="d-flex align-items-center mb-2" @key="menu.MenuId">
+                            @if (IsApprovalWorkflowViewOnly(menu))
+                            {
+                                <i class="bi bi-check-circle-fill text-success me-2"
+                                   title="Assigned"
+                                   aria-hidden="true"></i>
+                                <span class="me-2">@menu.MenuName</span>
+                                <i class="bi bi-eye text-secondary"
+                                   title="View access only"
+                                   aria-label="View access only"></i>
+                            }
+                            else
+                            {
+                                <i class="bi bi-check-circle-fill text-success me-2"></i>
+                                <span>@menu.MenuName</span>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <small class="text-muted">
+                    Select a team and role to view eligible menus.
+                </small>
+            }
+        </div>
 
         @if (!IsNewUser)
         {
@@ -362,9 +375,8 @@
         else
         {
             <div class="alert alert-info">
-                The new user will be created with Pending invitation
-                status. They will set their password after receiving
-                an invitation email.
+                After user creation, invitation email will be sent.
+                Click on the link in the email to set the password.
             </div>
         }
 
@@ -462,6 +474,7 @@
             "Platform",
             "DownloadHistory",
             "ApprovalWorkflow"
+
         };
         }
 
@@ -485,7 +498,8 @@
             "Dashboard",
             "BuildHistory",
             "FieldReports",
-            "UserManagement"
+            "UserManagement",
+             "HardwareDetails"
         };
         }
 
@@ -496,7 +510,8 @@
         {
             "Dashboard",
             "BuildHistory",
-            "FieldReports"
+            "FieldReports",
+             "HardwareDetails"
         };
         }
 
@@ -1085,6 +1100,18 @@
         ";
 
         AvailableMenus = (await connection.QueryAsync<MenuItem>(sql)).ToList();
+    }
+
+    private bool IsApprovalWorkflowViewOnly(MenuItem menu)
+    {
+        if (!string.Equals(menu.MenuKey, "ApprovalWorkflow", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var selectedRole = RoleList.FirstOrDefault(r => r.RoleId == SelectedUser.RoleId);
+        string roleName = selectedRole?.RoleName ?? string.Empty;
+
+        return (SelectedUser.Team == "TechTeam" && roleName == "Team Member")
+            || SelectedUser.Team == "OperationTeam";
     }
 
 }

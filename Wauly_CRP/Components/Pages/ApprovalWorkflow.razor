@@ -6,7 +6,7 @@
 @using Wauly_CRP.Services
 @inject ApprovalBuildService ApprovalBuildService
 @inject NavigationManager NavigationManager
-
+@inject BuildDownloadService BuildDownloadService
 <PageTitle>Approval Workflow</PageTitle>
 
 <div class="roles-page">
@@ -59,10 +59,10 @@
                     <tr>
                         <th>Platform</th>
                         <th>Version</th>
-                        <th>File Name</th>
+                        <th>File name</th>
                         <th>Uploaded By</th>
+                        <th>Approved/Rejected By</th>
                         <th>Status</th>
-                        <th>Uploaded At</th>
                         <th>Reason</th>
                         @if (_canApproveOrReject)
                         {
@@ -78,7 +78,7 @@
                             <td>@item.PlatformName</td>
                             <td><strong>@item.Version</strong></td>
                             <td>@item.FileName</td>
-                            <td>
+                            @* <td>
                                 <div>@item.UploadedBy</div>
                                 <small class="text-muted">@item.UploadedByTeam (@item.UploadedByRole)</small>
                             </td>
@@ -93,7 +93,52 @@
                                 }
                                 <span class="badge @badgeClass">@item.Status</span>
                             </td>
-                            <td>@item.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td>
+                            <td>@item.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</td> *@
+                            <!-- Uploaded By + Uploaded Date -->
+                            <td>
+                                <div class="fw-semibold">@item.UploadedBy</div>
+                                <small class="text-muted">
+                                    @item.UploadedByTeam (@item.UploadedByRole)
+                                </small>
+                                <div class="small text-muted mt-1">
+                                    <i class="bi bi-calendar3 me-1"></i>
+                                    @item.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")
+                                </div>
+                            </td>
+
+                            <!-- Approved By + Approved Date -->
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(item.ApprovedBy) && item.ApprovedAt.HasValue)
+                                {
+                                    <div class="fw-semibold">@item.ApprovedBy</div>
+                                    <div class="small text-muted mt-1">
+                                        <i class="bi bi-calendar-check me-1"></i>
+                                        @item.ApprovedAt.Value.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">N/A</span>
+                                }
+                            </td>
+                            <td>
+                                @if (item.Status == "Pending")
+                                {
+                                    <span class="badge bg-warning text-dark">Pending</span>
+                                }
+                                else if (item.Status == "Approved")
+                                {
+                                    <span class="badge bg-success">Approved</span>
+                                }
+                                else if (item.Status == "Rejected")
+                                {
+                                    <span class="badge bg-danger">Rejected</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">@item.Status</span>
+                                }
+                            </td>
                             <td class="text-center">
                                 @if (item.Status == "Pending")
                                 {
@@ -139,18 +184,27 @@
                                     <div class="d-flex gap-2">
                                         @if (item.Status == "Pending")
                                         {
-                                            <button type="button"
-                                                    class="btn btn-sm btn-success"
-                                                    disabled="@_isProcessing"
-                                                    @onclick="() => OpenApproveModal(item)">
-                                                Approve
-                                            </button>
-                                            <button type="button"
-                                                    class="btn btn-sm btn-outline-danger"
-                                                    disabled="@_isProcessing"
-                                                    @onclick="() => OpenRejectModal(item)">
-                                                Reject
-                                            </button>
+                                            @if (HasDownloaded(item.Id))
+                                            {
+                                                <button type="button"
+                                                class="btn btn-sm btn-success"
+                                                disabled="@_isProcessing"
+                                                @onclick="() => OpenApproveModal(item)">
+                                                    Approve
+                                                </button>
+                                                <button type="button"
+                                                class="btn btn-sm btn-outline-danger"
+                                                disabled="@_isProcessing"
+                                                @onclick="() => OpenRejectModal(item)">
+                                                    Reject
+                                                </button>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">
+                                                    Download required before approval
+                                                </span>
+                                            }
                                         }
                                         else
                                         {
@@ -166,13 +220,15 @@
         </div>
 
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mt-3">
-            <small class="text-muted">
-                Showing @StartRecord–@EndRecord of @_items.Count records
-            </small>
 
             <div class="d-flex align-items-center flex-wrap gap-3">
+
+                <!-- Rows per page - Left side -->
                 <div class="d-flex align-items-center gap-2">
-                    <label for="approvalPageSizeSelect" class="small text-muted mb-0">Rows per page:</label>
+                    <label for="approvalPageSizeSelect" class="small text-muted mb-0">
+                        Rows per page:
+                    </label>
+
                     <select id="approvalPageSizeSelect"
                             class="form-select form-select-sm"
                             style="width: auto;"
@@ -185,43 +241,54 @@
                     </select>
                 </div>
 
-                @if (TotalPages > 1)
-                {
-                    <nav aria-label="Approval workflow pagination">
-                        <ul class="pagination pagination-sm mb-0">
-                            <li class="page-item @(_currentPage <= 1 ? "disabled" : "")">
-                                <button type="button"
-                                        class="page-link"
-                                        @onclick="() => GoToPage(_currentPage - 1)"
-                                        disabled="@(_currentPage <= 1)">
-                                    Previous
-                                </button>
-                            </li>
+                <!-- Showing records -->
+                <small class="text-muted">
+                    Showing @StartRecord–@EndRecord of @_items.Count records
+                </small>
 
-                            @for (int pageNum = 1; pageNum <= TotalPages; pageNum++)
-                            {
-                                var p = pageNum;
-                                <li class="page-item @(p == _currentPage ? "active" : "")">
-                                    <button type="button"
-                                            class="page-link"
-                                            @onclick="() => GoToPage(p)">
-                                        @p
-                                    </button>
-                                </li>
-                            }
-
-                            <li class="page-item @(_currentPage >= TotalPages ? "disabled" : "")">
-                                <button type="button"
-                                        class="page-link"
-                                        @onclick="() => GoToPage(_currentPage + 1)"
-                                        disabled="@(_currentPage >= TotalPages)">
-                                    Next
-                                </button>
-                            </li>
-                        </ul>
-                    </nav>
-                }
             </div>
+
+            <!-- Pagination - Right side -->
+            @if (TotalPages > 1)
+            {
+                <nav aria-label="Approval workflow pagination">
+                    <ul class="pagination pagination-sm mb-0">
+
+                        <li class="page-item @(_currentPage <= 1 ? "disabled" : "")">
+                            <button type="button"
+                                    class="page-link"
+                                    @onclick="() => GoToPage(_currentPage - 1)"
+                                    disabled="@(_currentPage <= 1)">
+                                Previous
+                            </button>
+                        </li>
+
+                        @for (int pageNum = 1; pageNum <= TotalPages; pageNum++)
+                        {
+                            var p = pageNum;
+
+                            <li class="page-item @(p == _currentPage ? "active" : "")">
+                                <button type="button"
+                                        class="page-link"
+                                        @onclick="() => GoToPage(p)">
+                                    @p
+                                </button>
+                            </li>
+                        }
+
+                        <li class="page-item @(_currentPage >= TotalPages ? "disabled" : "")">
+                            <button type="button"
+                                    class="page-link"
+                                    @onclick="() => GoToPage(_currentPage + 1)"
+                                    disabled="@(_currentPage >= TotalPages)">
+                                Next
+                            </button>
+                        </li>
+
+                    </ul>
+                </nav>
+            }
+
         </div>
     }
 </div>
@@ -351,6 +418,8 @@
     private ApprovalBuild? _buildToReject;
     private string? _rejectionReason;
     private bool _showRejectionValidation;
+    private int? _currentUserId;
+    private HashSet<int> _downloadedBuildIds = new();
 
     private int TotalPages =>
         _items is null || _items.Count == 0
@@ -374,19 +443,63 @@
             ? 0
             : Math.Min(_currentPage * _pageSize, _items.Count);
 
+    private bool HasDownloaded(int buildId)
+    {
+        return _downloadedBuildIds.Contains(buildId);
+    }
+
+    // protected override async Task OnInitializedAsync()
+    // {
+    //     if (AuthStateTask is not null)
+    //     {
+    //         var authState = await AuthStateTask;
+    //         var user = authState.User;
+    //         _canApproveOrReject = user.Identity?.IsAuthenticated == true
+    //                               && user.IsInRole("Team Admin")
+    //                               && !user.IsInRole("Team Member");
+    //     }
+
+    //     await LoadAsync();
+    // }
+
     protected override async Task OnInitializedAsync()
     {
         if (AuthStateTask is not null)
         {
             var authState = await AuthStateTask;
             var user = authState.User;
-            _canApproveOrReject = user.Identity?.IsAuthenticated == true
-                                  && user.IsInRole("Team Admin")
-                                  && !user.IsInRole("Team Member");
+
+            _canApproveOrReject =
+                user.Identity?.IsAuthenticated == true
+                && user.IsInRole("Team Admin")
+                && !user.IsInRole("Team Member");
+
+            var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (int.TryParse(userIdClaim, out var userId))
+            {
+                _currentUserId = userId;
+            }
         }
 
         await LoadAsync();
     }
+
+    // private async Task LoadAsync()
+    // {
+    //     try
+    //     {
+    //         var list = await ApprovalBuildService.GetAllAsync(_statusFilter);
+    //         _items = list.ToList();
+    //         _currentPage = 1;
+    //     }
+    //     catch (Exception ex)
+    //     {
+    //         _errorMessage = "Error loading approval builds: " + ex.Message;
+    //         _items ??= new List<ApprovalBuild>();
+    //         _currentPage = 1;
+    //     }
+    // }
 
     private async Task LoadAsync()
     {
@@ -394,6 +507,24 @@
         {
             var list = await ApprovalBuildService.GetAllAsync(_statusFilter);
             _items = list.ToList();
+
+            _downloadedBuildIds.Clear();
+
+            if (_canApproveOrReject && _currentUserId.HasValue)
+            {
+                foreach (var item in _items)
+                {
+                    var downloaded = await BuildDownloadService.HasDownloadedAsync(
+                        _currentUserId.Value,
+                        item.Id);
+
+                    if (downloaded)
+                    {
+                        _downloadedBuildIds.Add(item.Id);
+                    }
+                }
+            }
+
             _currentPage = 1;
         }
         catch (Exception ex)
@@ -481,14 +612,20 @@
             _showApprovalValidation = true;
             return;
         }
-
+        var authState = await AuthStateTask!;
+        var user = authState.User;
         _statusMessage = null;
         _errorMessage = null;
 
         try
         {
             _isProcessing = true;
-            var moved = await ApprovalBuildService.ApproveAndMoveToReleaseBuildsAsync(_buildToApprove.Id, trimmedReason);
+            var approvedBy =
+                            user.FindFirst("FullName")?.Value ??
+                            user.FindFirst(ClaimTypes.Name)?.Value ??
+                            user.Identity?.Name ??
+                            "Unknown";
+            var moved = await ApprovalBuildService.ApproveAndMoveToReleaseBuildsAsync(_buildToApprove.Id, trimmedReason, approvedBy);
             if (moved)
             {
                 _statusMessage = $"Approved {_buildToApprove.PlatformName} v{_buildToApprove.Version} and moved to Release Builds.";
@@ -536,14 +673,20 @@
             _showRejectionValidation = true;
             return;
         }
-
+        var authState = await AuthStateTask!;
+        var user = authState.User;
         _errorMessage = null;
         _statusMessage = null;
 
         try
         {
+            var rejectedBy =
+                            user.FindFirst("FullName")?.Value ??
+                            user.FindFirst(ClaimTypes.Name)?.Value ??
+                            user.Identity?.Name ??
+                            "Unknown";
             _isProcessing = true;
-            await ApprovalBuildService.RejectBuildAsync(_buildToReject.Id, trimmedReason);
+            await ApprovalBuildService.RejectBuildAsync(_buildToReject.Id, trimmedReason, rejectedBy);
             _statusMessage = $"Rejected {_buildToReject.PlatformName} v{_buildToReject.Version}.";
             CloseRejectModal();
             await LoadAsync();

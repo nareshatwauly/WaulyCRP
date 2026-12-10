@@ -18,6 +18,10 @@ public class ApprovalBuild
     public DateTime CreatedAt { get; set; }
     public string ReleaseType { get; set; } = "Stable";
     public string? ApprovalReason { get; set; }
+
+    public string? ApprovedBy { get; set; }
+
+    public DateTime? ApprovedAt { get; set; }
 }
 
 public class CreateApprovalBuildRequest
