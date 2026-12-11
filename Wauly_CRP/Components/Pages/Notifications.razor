@@ -1,0 +1,333 @@
+﻿@page "/notifications"
+@attribute [Authorize]
+
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Wauly_CRP.Models
+@using Wauly_CRP.Services
+
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NotificationService NotificationService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Notifications | Wauly CRP</PageTitle>
+
+<div class="notifications-page">
+
+    <!-- Page Header -->
+    <div class="notifications-header">
+
+        <div>
+            <h3>
+                <i class="bi bi-bell me-2"></i>
+                Notifications
+            </h3>
+
+            <p class="text-muted mb-0">
+                View your Field Report updates and conversations.
+            </p>
+        </div>
+
+        <div class="notification-summary">
+            <div class="summary-item">
+                <span class="summary-number">
+                    @notifications.Count
+                </span>
+                <span class="summary-label">Total</span>
+            </div>
+
+            <div class="summary-item unread-summary">
+                <span class="summary-number">
+                    @unreadNotificationCount
+                </span>
+                <span class="summary-label">Unread</span>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Filters -->
+    <div class="notifications-toolbar">
+
+        <div class="notification-filters">
+
+            <button class="filter-button @(selectedFilter == "All" ? "active" : "")"
+                    @onclick='() => ChangeFilter("All")'>
+                All
+            </button>
+
+            <button class="filter-button @(selectedFilter == "Unread" ? "active" : "")"
+                    @onclick='() => ChangeFilter("Unread")'>
+                Unread
+            </button>
+
+            <button class="filter-button @(selectedFilter == "Read" ? "active" : "")"
+                    @onclick='() => ChangeFilter("Read")'>
+                Read
+            </button>
+
+        </div>
+
+        @if (unreadNotificationCount > 0)
+        {
+            <button class="mark-all-button"
+                    @onclick="MarkAllAsReadAsync"
+                    disabled="@isProcessing">
+
+                <i class="bi bi-check2-all me-1"></i>
+                Mark all as read
+            </button>
+        }
+
+    </div>
+
+    <!-- Notification List -->
+    @if (isLoading)
+    {
+        <div class="notifications-empty">
+            <div class="spinner-border text-primary"></div>
+            <p class="mt-3">Loading notifications...</p>
+        </div>
+    }
+    else if (FilteredNotifications.Count == 0)
+    {
+        <div class="notifications-empty">
+            <i class="bi bi-bell-slash"></i>
+
+            <h5>No notifications found</h5>
+
+            <p>
+                @if (selectedFilter == "Unread")
+                {
+                    <span>You have no unread notifications.</span>
+                }
+                else if (selectedFilter == "Read")
+                {
+                    <span>You have no read notifications.</span>
+                }
+                else
+                {
+                    <span>Your notifications will appear here.</span>
+                }
+            </p>
+        </div>
+    }
+    else
+    {
+        <div class="notification-list">
+
+            @foreach (var notification in FilteredNotifications)
+            {
+                <div class="notification-card @(notification.IsRead ? "read" : "unread")"
+                     @key="notification.Id">
+
+                    <div class="notification-icon">
+                        @if (notification.NotificationType == "FieldReportCreated")
+                        {
+                            <i class="bi bi-file-earmark-plus"></i>
+                        }
+                        else
+                        {
+                            <i class="bi bi-chat-left-text"></i>
+                        }
+                    </div>
+
+                    <div class="notification-content">
+
+                        <div class="notification-title-row">
+                            <h6>@notification.Title</h6>
+                            @if (!string.IsNullOrWhiteSpace(notification.Severity))
+                            {
+                                <span class="severity-badge severity-@notification.Severity.ToLowerInvariant()">
+                                    @notification.Severity
+                                </span>
+                            }
+                            @if (!notification.IsRead)
+                            {
+                                <span class="unread-indicator">
+                                    New
+                                </span>
+                            }
+                        </div>
+
+                        <p class="notification-description">
+                            @notification.Message
+                        </p>
+
+                        <div class="notification-meta">
+                            <span>
+                                <i class="bi bi-calendar3 me-1"></i>
+                                @notification.CreatedAt.ToString("dd MMM yyyy")
+                            </span>
+
+                            <span>
+                                <i class="bi bi-clock me-1"></i>
+                                @notification.CreatedAt.ToString("hh:mm tt")
+                            </span>
+                        </div>
+
+                    </div>
+
+                    <div class="notification-actions">
+
+                        <button class="view-report-button"
+                                @onclick="() => OpenNotificationAsync(notification)"
+                                disabled="@isProcessing">
+
+                            View Report
+                            <i class="bi bi-arrow-right ms-1"></i>
+
+                        </button>
+
+                        @if (!notification.IsRead)
+                        {
+                            <button class="mark-read-button"
+                                    @onclick="() => MarkAsReadAsync(notification)"
+                                    disabled="@isProcessing">
+
+                                Mark as read
+
+                            </button>
+                        }
+
+                    </div>
+
+                </div>
+            }
+
+        </div>
+    }
+
+</div>
+
+@code {
+    private List<UserNotification> notifications = new();
+
+    private int currentUserId;
+    private int unreadNotificationCount;
+
+    private bool isLoading = true;
+    private bool isProcessing;
+
+    private string selectedFilter = "All";
+
+    private List<UserNotification> FilteredNotifications =>
+        selectedFilter switch
+        {
+            "Unread" => notifications.Where(x => !x.IsRead).ToList(),
+            "Read" => notifications.Where(x => x.IsRead).ToList(),
+            _ => notifications
+        };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var authState =
+                await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+            var user = authState.User;
+
+            if (user.Identity == null || !user.Identity.IsAuthenticated)
+                return;
+
+            var userId =
+                user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (!int.TryParse(userId, out currentUserId))
+                return;
+
+            await LoadNotificationsAsync();
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadNotificationsAsync()
+    {
+        notifications =
+            await NotificationService.GetNotificationsAsync(currentUserId);
+
+        unreadNotificationCount =
+            await NotificationService.GetUnreadCountAsync(currentUserId);
+    }
+
+    private void ChangeFilter(string filter)
+    {
+        selectedFilter = filter;
+    }
+
+    private async Task MarkAsReadAsync(UserNotification notification)
+    {
+        if (notification.IsRead || isProcessing)
+            return;
+
+        isProcessing = true;
+
+        try
+        {
+            await NotificationService.MarkAsReadAsync(
+                notification.Id,
+                currentUserId);
+
+            notification.IsRead = true;
+
+            unreadNotificationCount =
+                await NotificationService.GetUnreadCountAsync(currentUserId);
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task MarkAllAsReadAsync()
+    {
+        if (isProcessing || unreadNotificationCount == 0)
+            return;
+
+        isProcessing = true;
+
+        try
+        {
+            await NotificationService.MarkAllAsReadAsync(currentUserId);
+
+            foreach (var notification in notifications)
+            {
+                notification.IsRead = true;
+            }
+
+            unreadNotificationCount = 0;
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task OpenNotificationAsync(UserNotification notification)
+    {
+        if (!notification.IsRead)
+        {
+            await NotificationService.MarkAsReadAsync(
+                notification.Id,
+                currentUserId);
+
+            notification.IsRead = true;
+
+            unreadNotificationCount =
+                await NotificationService.GetUnreadCountAsync(currentUserId);
+        }
+
+        if (notification.ReferenceId.HasValue &&
+            notification.ReferenceType == "FieldReport")
+        {
+            NavigationManager.NavigateTo(
+                $"/field-report/details/{notification.ReferenceId.Value}");
+        }
+    }
+}
+

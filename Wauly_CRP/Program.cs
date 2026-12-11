@@ -31,6 +31,7 @@ builder.Services.AddScoped<FieldReportService>();
 builder.Services.AddScoped<BuildDownloadService>();
 builder.Services.AddScoped<ApprovalBuildService>();
 builder.Services.AddScoped<HardwareDetailService>();
+builder.Services.AddScoped<NotificationService>();
 
 // Password hashing
 builder.Services.AddSingleton<PasswordHasher<ApplicationUser>>();

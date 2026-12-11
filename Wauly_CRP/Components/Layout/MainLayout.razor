@@ -3,10 +3,14 @@
 @using System.Security.Claims
 @using Dapper
 @using Wauly_CRP.Data
+@using Wauly_CRP.Services
+
+@using Wauly_CRP.Models
 
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject DbConnectionFactory DbConnectionFactory
-
+@inject NotificationService NotificationService
+@inject NavigationManager NavigationManager
 <div class="crp-app">
     <header class="crp-header">
         <div class="crp-brand">
@@ -56,6 +60,97 @@
                         </div>
                     </div>
 
+                    <!-- Notification Bell -->
+                    <div class="notification-wrapper">
+
+                        <button type="button"
+                                class="notification-bell"
+                                @onclick="ToggleNotificationPopupAsync"
+                                title="Notifications">
+
+                            <i class="bi bi-bell"></i>
+
+                            @if (unreadNotificationCount > 0)
+                            {
+                                <span class="notification-count">
+                                    @(unreadNotificationCount > 99
+                                        ? "99+"
+                                        : unreadNotificationCount.ToString())
+                                </span>
+                            }
+
+                        </button>
+
+                        @if (showNotificationPopup)
+                        {
+                            <div class="notification-dropdown">
+
+                                <div class="notification-dropdown-header">
+                                    <strong>Notifications</strong>
+
+                                    <span class="badge bg-primary">
+                                        @unreadNotificationCount Unread
+                                    </span>
+                                </div>
+
+                                <div class="notification-dropdown-body">
+
+                                    @if (notifications.Count == 0)
+                                    {
+                                        <div class="notification-empty">
+                                            No notifications available.
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var notification in notifications.Take(5))
+                                        {
+                                            <button type="button"
+                                                    class="notification-item @(notification.IsRead ? "" : "unread")"
+                                                    @key="notification.Id"
+                                                    @onclick="() => OpenNotificationAsync(notification)">
+
+                                                <div class="d-flex justify-content-between">
+                                                    <strong>@notification.Title</strong>
+                                                    @if (!string.IsNullOrWhiteSpace(notification.Severity))
+                                                    {
+                                                        <span class="severity-badge severity-@notification.Severity.ToLower()">
+                                                            @notification.Severity
+                                                        </span>
+                                                    }
+                                                    @if (!notification.IsRead)
+                                                    {
+                                                        <span class="notification-dot"></span>
+                                                    }
+                                                </div>
+
+                                                <div class="notification-message">
+                                                    @notification.Message
+                                                </div>
+
+                                                <small class="text-muted">
+                                                    @notification.CreatedAt.ToString("dd MMM yyyy hh:mm tt")
+                                                </small>
+
+                                            </button>
+                                        }
+                                    }
+
+                                </div>
+
+                                <div class="notification-dropdown-footer">
+                                    <button type="button"
+                                            @onclick="ViewAllNotifications">
+                                        View All Notifications
+                                        <i class="bi bi-arrow-right ms-1"></i>
+                                    </button>
+                                </div>
+
+                            </div>
+                        }
+
+                    </div>
+
                     <form method="post" action="/account/logout">
                         <AntiforgeryToken />
                         <button type="submit" class="crp-logout-button">
@@ -77,16 +172,136 @@
                 @Body
             </div>
         </main>
+        @* <main class="crp-main">
+            <div class="crp-content">
+
+                <AuthorizeView>
+                    <Authorized>
+                        <div class="alert alert-warning">
+                            Logged-in User ID: @currentUserId <br />
+                            Total Notifications Loaded: @notifications.Count <br />
+                            Unread Notifications: @unreadNotificationCount
+                        </div>
+                        <!-- Notification History -->
+                        <div class="card shadow-sm mb-4">
+
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <h5 class="mb-0">
+                                    <i class="bi bi-bell me-2"></i>
+                                    Notifications
+                                </h5>
+
+                                <span class="badge bg-primary">
+                                    @unreadNotificationCount Unread
+                                </span>
+                            </div>
+
+                            <div class="card-body">
+
+                                @if (notifications.Count == 0)
+                                {
+                                    <p class="text-muted mb-0">
+                                        No notifications available.
+                                    </p>
+                                }
+                                else
+                                {
+                                    @foreach (var notification in notifications)
+                                    {
+                                        <div class="border rounded p-3 mb-3
+                                    @(notification.IsRead ? "" : "bg-light")"
+                                             @key="notification.Id">
+
+                                            <div class="d-flex justify-content-between">
+                                                <strong>
+                                                    @notification.Title
+                                                </strong>
+
+                                                <small class="text-muted">
+                                                    @notification.CreatedAt.ToString("dd MMM yyyy hh:mm tt")
+                                                </small>
+                                            </div>
+
+                                            <div class="mt-2">
+                                                @notification.Message
+                                            </div>
+
+                                            <div class="d-flex justify-content-between align-items-center mt-3">
+
+                                                <span class="badge @(notification.IsRead
+                                            ? "bg-secondary"
+                                            : "bg-primary")">
+                                                    @(notification.IsRead ? "Read" : "Unread")
+                                                </span>
+
+                                                <button class="btn btn-sm btn-outline-primary"
+                                                        @onclick="() => OpenNotificationAsync(notification)">
+                                                    View Report
+                                                </button>
+
+                                            </div>
+                                        </div>
+                                    }
+                                }
+
+                            </div>
+                        </div>
+                    </Authorized>
+                </AuthorizeView>
+
+                @Body
+
+            </div>
+        </main> *@
     </div>
 </div>
 
 @code {
     private string FullName = string.Empty;
     private DateTime? LastLogin;
+    private List<UserNotification> notifications = new();
+    private int unreadNotificationCount;
+    private int currentUserId;
+
+
+    private bool showNotificationPopup = false;
+
+    // protected override async Task OnInitializedAsync()
+    // {
+    //     var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+    //     var user = authState.User;
+
+    //     if (user.Identity != null && user.Identity.IsAuthenticated)
+    //     {
+    //         FullName = user.FindFirst(ClaimTypes.Name)?.Value
+    //                    ?? user.Identity.Name
+    //                    ?? string.Empty;
+
+    //         var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+    //         int id;
+
+    //         if (int.TryParse(userId, out id))
+    //         {
+    //             await using var connection =
+    //                 await DbConnectionFactory.CreateConnectionAsync();
+
+    //             string sql = "SELECT last_login FROM users WHERE id = @UserId";
+
+    //             LastLogin = await connection.QuerySingleOrDefaultAsync<DateTime?>(
+    //                 sql,
+    //                 new { UserId = id });
+    //             // Load notifications for the logged-in user.
+    //             await LoadNotificationsAsync();
+    //         }
+    //     }
+    // }
 
     protected override async Task OnInitializedAsync()
     {
-        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var authState =
+            await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
         var user = authState.User;
 
         if (user.Identity != null && user.Identity.IsAuthenticated)
@@ -97,19 +312,78 @@
 
             var userId = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-            int id;
-
-            if (int.TryParse(userId, out id))
+            // IMPORTANT: Assign directly to currentUserId.
+            if (int.TryParse(userId, out currentUserId))
             {
                 await using var connection =
                     await DbConnectionFactory.CreateConnectionAsync();
 
-                string sql = "SELECT last_login FROM users WHERE id = @UserId";
+                string sql =
+                    "SELECT last_login FROM users WHERE id = @UserId";
 
-                LastLogin = await connection.QuerySingleOrDefaultAsync<DateTime?>(
-                    sql,
-                    new { UserId = id });
+                LastLogin =
+                    await connection.QuerySingleOrDefaultAsync<DateTime?>(
+                        sql,
+                        new { UserId = currentUserId });
+
+                // Load notifications using the correct user ID.
+                await LoadNotificationsAsync();
             }
         }
     }
+
+    private async Task ToggleNotificationPopupAsync()
+    {
+        showNotificationPopup = !showNotificationPopup;
+
+        if (showNotificationPopup)
+        {
+            await LoadNotificationsAsync();
+        }
+    }
+
+    private async Task LoadNotificationsAsync()
+    {
+        if (currentUserId <= 0)
+            return;
+
+        notifications =
+            await NotificationService.GetNotificationsAsync(currentUserId);
+
+        unreadNotificationCount =
+            await NotificationService.GetUnreadCountAsync(currentUserId);
+    }
+
+    private async Task OpenNotificationAsync(UserNotification notification)
+    {
+        if (!notification.IsRead)
+        {
+            await NotificationService.MarkAsReadAsync(
+                notification.Id,
+                currentUserId);
+
+            notification.IsRead = true;
+
+            unreadNotificationCount =
+                await NotificationService.GetUnreadCountAsync(currentUserId);
+        }
+
+        showNotificationPopup = false;
+
+        if (notification.ReferenceId.HasValue)
+        {
+            NavigationManager.NavigateTo(
+                $"/field-report/details/{notification.ReferenceId.Value}");
+        }
+    }
+
+    private void ViewAllNotifications()
+    {
+        showNotificationPopup = false;
+        NavigationManager.NavigateTo("/notifications");
+    }
+
+    
+
+    
 }

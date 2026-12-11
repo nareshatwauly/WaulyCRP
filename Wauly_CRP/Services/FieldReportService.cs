@@ -12,6 +12,7 @@ public class FieldReportService
 {
     private readonly DbConnectionFactory _dbConnectionFactory;
     private readonly BlobStorageService _blobStorageService;
+    private readonly NotificationService _notificationService;
 
     private const int MaxAttachments = 5;
     private const long MaxAttachmentSize = 10 * 1024 * 1024;
@@ -28,10 +29,12 @@ public class FieldReportService
 
     public FieldReportService(
         DbConnectionFactory dbConnectionFactory,
-        BlobStorageService blobStorageService)
+        BlobStorageService blobStorageService,
+        NotificationService notificationService)
     {
         _dbConnectionFactory = dbConnectionFactory;
         _blobStorageService = blobStorageService;
+        _notificationService = notificationService;
     }
 
     // ---------------------------------------------------------
@@ -416,6 +419,22 @@ public class FieldReportService
 
             await transaction.CommitAsync();
 
+            // Create notification for TechTeam
+            try
+            {
+                await _notificationService.CreateTeamNotificationAsync(
+                    recipientTeam: "TechTeam",
+                    title: "New Field Report",
+                    message: $"A new issue has been reported by {report.CustomerName}.",
+                    notificationType: "FieldReportCreated",
+                    referenceId: reportId, severity: report.Severity);
+            }
+            catch (Exception ex)
+            {
+                // Log notification failure.
+                // Do not fail the already-saved Field Report.
+            }
+
             return reportId;
         }
         catch
@@ -541,7 +560,7 @@ public class FieldReportService
         {
             // Lock the parent report row.
             // This prevents concurrent submissions from exceeding the limit.
-            var reportId = await connection.QuerySingleOrDefaultAsync<int?>(
+            var reportId = await connection.QuerySingleOrDefaultAsync<dynamic>(
                 """
             SELECT id
             FROM public.field_reports
@@ -553,7 +572,7 @@ public class FieldReportService
 
             if (reportId == null)
                 throw new InvalidOperationException("Field report not found.");
-
+            string reportSeverity = reportId.severity?.ToString() ?? "Low";
             var responseCount = await connection.ExecuteScalarAsync<int>(
                 """
             SELECT COUNT(*)
@@ -610,6 +629,25 @@ public class FieldReportService
                 transaction);
 
             await transaction.CommitAsync();
+
+           
+            // Notify OperationTeam after the response is successfully saved.
+            try
+            {
+                await _notificationService.CreateTeamNotificationAsync(
+                    recipientTeam: "OperationTeam",
+                    title: "Field Report Updated",
+                    message: $"TechTeam has responded to Field Report #{input.FieldReportId}.",
+                    notificationType: "FieldReportResponse",
+                    referenceId: input.FieldReportId,
+                    severity: reportSeverity
+                );
+            }
+            catch (Exception ex)
+            {
+                // Log the notification failure.
+                // Do not fail the response that has already been saved.
+            }
 
             return responseId;
         }
