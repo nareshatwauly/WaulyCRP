@@ -9,6 +9,8 @@
 @inject FieldReportService FieldReportService
 @inject NavigationManager Navigation
 
+@inject HardwareDetailService HardwareDetailService
+
 <PageTitle>Submit Field Report</PageTitle>
 
 <div class="container-fluid py-4">
@@ -102,9 +104,16 @@
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Hardware Model</label>
 
-                            <InputText class="form-control"
-                                       @bind-Value="report.HardwareModel"
-                                       placeholder="Enter Model Name" />
+                            <InputSelect class="form-select"
+                                         Value="@report.HardwareModel"
+                                         ValueChanged="@((string? value) => OnHardwareModelChanged(value))"
+                                         ValueExpression="@(() => report.HardwareModel)">
+                                <option value="">-- Select Hardware Model --</option>
+                                @foreach (var item in hardwareModels)
+                                {
+                                    <option value="@item.HardwareModel">@item.HardwareModel</option>
+                                }
+                            </InputSelect>
                         </div>
 
                         <div class="col-md-6 mb-3">
@@ -248,6 +257,8 @@
     [Parameter]
     public int BuildId { get; set; }
 
+    private List<HardwareDetail> hardwareModels = new();
+
     private FieldReportBuildInfo? buildInfo;
 
     private FieldReportModel report = new();
@@ -277,7 +288,16 @@
     {
         try
         {
-            buildInfo = await FieldReportService.GetBuildInfoAsync(BuildId);
+            var buildTask = FieldReportService.GetBuildInfoAsync(BuildId);
+            var hardwareTask = HardwareDetailService.GetAllAsync();
+
+            await Task.WhenAll(buildTask, hardwareTask);
+
+            buildInfo = buildTask.Result;
+            hardwareModels = (hardwareTask.Result ?? new())
+                .Where(x => x.IsActive)
+                .OrderBy(x => x.HardwareModel)
+                .ToList();
 
             if (buildInfo != null)
             {
@@ -445,5 +465,22 @@
             >= 1024 => $"{bytes / 1024d:0.##} KB",
             _ => $"{bytes} bytes"
         };
+    }
+
+    private void OnHardwareModelChanged(string? selectedModel)
+    {
+        report.HardwareModel = selectedModel;
+
+        if (!string.IsNullOrWhiteSpace(selectedModel) &&
+            string.IsNullOrWhiteSpace(report.DisplayHardwareIdentifier))
+        {
+            var matched = hardwareModels.FirstOrDefault(x =>
+                string.Equals(x.HardwareModel, selectedModel, StringComparison.OrdinalIgnoreCase));
+
+            if (!string.IsNullOrWhiteSpace(matched?.DisplayHardwareIdentifier))
+            {
+                report.DisplayHardwareIdentifier = matched.DisplayHardwareIdentifier;
+            }
+        }
     }
 }
