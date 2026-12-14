@@ -1,4 +1,5 @@
 ﻿using Dapper;
+using Npgsql;
 using Wauly_CRP.Data;
 using Wauly_CRP.Models;
 
@@ -72,18 +73,25 @@ public class HardwareDetailService
             RETURNING id;
             """;
 
-        await using var connection = await _dbConnectionFactory.CreateConnectionAsync();
-        return await connection.ExecuteScalarAsync<int>(sql, new
+        try
         {
-            HardwareModel = item.HardwareModel.Trim(),
-            DisplayHardwareIdentifier = item.DisplayHardwareIdentifier.Trim(),
-            item.PlatformId,
-            Manufacturer = string.IsNullOrWhiteSpace(item.Manufacturer) ? null : item.Manufacturer.Trim(),
-            Specifications = string.IsNullOrWhiteSpace(item.Specifications) ? null : item.Specifications.Trim(),
-            item.IsActive
-        });
+            await using var connection = await _dbConnectionFactory.CreateConnectionAsync();
+            return await connection.ExecuteScalarAsync<int>(sql, new
+            {
+                HardwareModel = item.HardwareModel.Trim(),
+                DisplayHardwareIdentifier = item.DisplayHardwareIdentifier.Trim(),
+                item.PlatformId,
+                Manufacturer = string.IsNullOrWhiteSpace(item.Manufacturer) ? null : item.Manufacturer.Trim(),
+                Specifications = string.IsNullOrWhiteSpace(item.Specifications) ? null : item.Specifications.Trim(),
+                item.IsActive
+            });
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            throw new InvalidOperationException(
+                $"A hardware detail with Display Hardware Identifier '{item.DisplayHardwareIdentifier.Trim()}' already exists.");
+        }
     }
-
     public async Task<bool> UpdateAsync(HardwareDetail item)
     {
         const string sql = """
@@ -99,19 +107,27 @@ public class HardwareDetailService
             WHERE id = @Id;
             """;
 
-        await using var connection = await _dbConnectionFactory.CreateConnectionAsync();
-        var rows = await connection.ExecuteAsync(sql, new
+        try
         {
-            item.Id,
-            HardwareModel = item.HardwareModel.Trim(),
-            DisplayHardwareIdentifier = item.DisplayHardwareIdentifier.Trim(),
-            item.PlatformId,
-            Manufacturer = string.IsNullOrWhiteSpace(item.Manufacturer) ? null : item.Manufacturer.Trim(),
-            Specifications = string.IsNullOrWhiteSpace(item.Specifications) ? null : item.Specifications.Trim(),
-            item.IsActive
-        });
+            await using var connection = await _dbConnectionFactory.CreateConnectionAsync();
+            var rows = await connection.ExecuteAsync(sql, new
+            {
+                item.Id,
+                HardwareModel = item.HardwareModel.Trim(),
+                DisplayHardwareIdentifier = item.DisplayHardwareIdentifier.Trim(),
+                item.PlatformId,
+                Manufacturer = string.IsNullOrWhiteSpace(item.Manufacturer) ? null : item.Manufacturer.Trim(),
+                Specifications = string.IsNullOrWhiteSpace(item.Specifications) ? null : item.Specifications.Trim(),
+                item.IsActive
+            });
 
-        return rows > 0;
+            return rows > 0;
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            throw new InvalidOperationException(
+                $"A hardware detail with Display Hardware Identifier '{item.DisplayHardwareIdentifier.Trim()}' already exists.");
+        }
     }
 
     public async Task<bool> DeleteAsync(int id)
