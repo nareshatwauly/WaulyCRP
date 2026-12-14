@@ -561,10 +561,15 @@
             responseInput.Comments = editorContent;
 
             // Save response and obtain generated response ID
+            var currentUserId = int.Parse(
+                user.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+
             var responseId =
                 await FieldReportService.SaveResponseAsync(
                     responseInput,
-                    respondedBy);
+                    respondedBy,
+                    team,
+                    currentUserId);
 
             // Upload selected attachments
             foreach (var file in responseFiles)

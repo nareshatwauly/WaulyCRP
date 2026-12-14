@@ -17,42 +17,42 @@ namespace Wauly_CRP.Services
 
         // Create notifications for every active user in a team.
         public async Task CreateTeamNotificationAsync(
-            string recipientTeam,
-            string title,
-            string message,
-            string notificationType,
-            int referenceId, string severity,
-            int? excludeUserId = null
-            )
+    string recipientTeam,
+    string title,
+    string message,
+    string notificationType,
+    int referenceId,
+    string severity,
+    int? excludeUserId = null)
         {
             await using var connection =
                 await _dbFactory.CreateConnectionAsync();
 
             const string sql = """
-            INSERT INTO public.user_notifications
-            (
-                user_id,
-                title,
-                message,
-                notification_type,
-                reference_id,
-                reference_type,
+        INSERT INTO public.user_notifications
+        (
+            user_id,
+            title,
+            message,
+            notification_type,
+            reference_id,
+            reference_type,
             severity
-            )
-            SELECT
-                u.id,
-                @Title,
-                @Message,
-                @NotificationType,
-                @ReferenceId,
-                'FieldReport',
+        )
+        SELECT
+            u.id,
+            @Title,
+            @Message,
+            @NotificationType,
+            @ReferenceId,
+            'FieldReport',
             @Severity
-            FROM public.users u
-            WHERE u.team = @RecipientTeam
-              AND u.is_active = TRUE
-              AND COALESCE(u.invitation_status, 'Accepted') = 'Accepted'
-              AND (@ExcludeUserId IS NULL OR u.id <> @ExcludeUserId);
-            """;
+        FROM public.users u
+        WHERE u.team = @RecipientTeam
+          AND u.is_active = TRUE
+          AND COALESCE(u.invitation_status, 'Accepted') = 'Accepted'
+          AND (@ExcludeUserId IS NULL OR u.id <> @ExcludeUserId);
+        """;
 
             await connection.ExecuteAsync(sql, new
             {
@@ -61,6 +61,7 @@ namespace Wauly_CRP.Services
                 Message = message,
                 NotificationType = notificationType,
                 ReferenceId = referenceId,
+                Severity = severity,
                 ExcludeUserId = excludeUserId
             });
         }

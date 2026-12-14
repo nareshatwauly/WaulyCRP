@@ -226,10 +226,10 @@ else
                                 <td><span class="fw-semibold">@build.Version</span></td>
 
                                 <td>
-                                    @if (string.Equals(build.ReleaseType, "Stable", StringComparison.OrdinalIgnoreCase))
+                                    @if (string.Equals(build.ReleaseType, "Production", StringComparison.OrdinalIgnoreCase))
                                     {
                                         <span class="badge rounded-pill bg-success">
-                                            Stable
+                                            Production
                                         </span>
                                     }
                                     else

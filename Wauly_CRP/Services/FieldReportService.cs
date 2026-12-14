@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.Configuration;
 using Wauly_CRP.Data;
 using Wauly_CRP.Models;
+using Microsoft.Extensions.Logging;
 
 namespace Wauly_CRP.Services;
 
@@ -13,7 +14,7 @@ public class FieldReportService
     private readonly DbConnectionFactory _dbConnectionFactory;
     private readonly BlobStorageService _blobStorageService;
     private readonly NotificationService _notificationService;
-
+    private readonly ILogger<FieldReportService> _logger;
     private const int MaxAttachments = 5;
     private const long MaxAttachmentSize = 10 * 1024 * 1024;
 
@@ -30,11 +31,13 @@ public class FieldReportService
     public FieldReportService(
         DbConnectionFactory dbConnectionFactory,
         BlobStorageService blobStorageService,
-        NotificationService notificationService)
+        NotificationService notificationService, ILogger<FieldReportService> logger)
     {
         _dbConnectionFactory = dbConnectionFactory;
         _blobStorageService = blobStorageService;
         _notificationService = notificationService;
+        _logger = logger;
+
     }
 
     // ---------------------------------------------------------
@@ -534,9 +537,135 @@ public class FieldReportService
     "Closed"
 };
 
+    //public async Task<int> SaveResponseAsync(
+    //    FieldReportResponseInput input,
+    //    string respondedBy)
+    //{
+    //    if (input.FieldReportId <= 0)
+    //        throw new ArgumentException("Invalid field report.");
+
+    //    if (string.IsNullOrWhiteSpace(input.Comments))
+    //        throw new ArgumentException("Response comments are required.");
+
+    //    if (string.IsNullOrWhiteSpace(respondedBy))
+    //        throw new ArgumentException("Responded by is required.");
+
+    //    if (!AllowedStatuses.Contains(input.Status))
+    //        throw new ArgumentException("Invalid issue status.");
+
+    //    await using var connection =
+    //        await _dbConnectionFactory.CreateConnectionAsync();
+
+    //    await using var transaction =
+    //        await connection.BeginTransactionAsync();
+
+    //    try
+    //    {
+    //        // Lock the parent report row.
+    //        // This prevents concurrent submissions from exceeding the limit.
+    //        var reportId = await connection.QuerySingleOrDefaultAsync<dynamic>(
+    //            """
+    //        SELECT id
+    //        FROM public.field_reports
+    //        WHERE id = @ReportId
+    //        FOR UPDATE;
+    //        """,
+    //            new { ReportId = input.FieldReportId },
+    //            transaction);
+
+    //        if (reportId == null)
+    //            throw new InvalidOperationException("Field report not found.");
+    //        string reportSeverity = reportId.severity?.ToString() ?? "Low";
+    //        var responseCount = await connection.ExecuteScalarAsync<int>(
+    //            """
+    //        SELECT COUNT(*)
+    //        FROM public.field_report_responses
+    //        WHERE field_report_id = @ReportId;
+    //        """,
+    //            new { ReportId = input.FieldReportId },
+    //            transaction);
+
+    //        if (responseCount >= MaxResponsesPerReport)
+    //        {
+    //            throw new InvalidOperationException(
+    //                "Maximum conversation limit reached for this field report.");
+    //        }
+
+    //        var responseId = await connection.ExecuteScalarAsync<int>(
+    //            """
+    //        INSERT INTO public.field_report_responses
+    //        (
+    //            field_report_id,
+    //            status,
+    //            comments,
+    //            responded_by
+    //        )
+    //        VALUES
+    //        (
+    //            @ReportId,
+    //            @Status,
+    //            @Comments,
+    //            @RespondedBy
+    //        )
+    //        RETURNING id;
+    //        """,
+    //            new
+    //            {
+    //                ReportId = input.FieldReportId,
+    //                input.Status,
+    //                Comments = input.Comments.Trim(),
+    //                RespondedBy = respondedBy.Trim()
+    //            },
+    //            transaction);
+
+    //        await connection.ExecuteAsync(
+    //            """
+    //        UPDATE public.field_reports
+    //        SET status = @Status
+    //        WHERE id = @ReportId;
+    //        """,
+    //            new
+    //            {
+    //                input.Status,
+    //                ReportId = input.FieldReportId
+    //            },
+    //            transaction);
+
+    //        await transaction.CommitAsync();
+
+
+    //        // Notify OperationTeam after the response is successfully saved.
+    //        try
+    //        {
+    //            await _notificationService.CreateTeamNotificationAsync(
+    //                recipientTeam: "OperationTeam",
+    //                title: "Field Report Updated",
+    //                message: $"TechTeam has responded to Field Report #{input.FieldReportId}.",
+    //                notificationType: "FieldReportResponse",
+    //                referenceId: input.FieldReportId,
+    //                severity: reportSeverity
+    //            );
+    //        }
+    //        catch (Exception ex)
+    //        {
+    //            // Log the notification failure.
+    //            // Do not fail the response that has already been saved.
+    //        }
+
+    //        return responseId;
+    //    }
+    //    catch
+    //    {
+    //        await transaction.RollbackAsync();
+    //        throw;
+    //    }
+    //}
+
     public async Task<int> SaveResponseAsync(
-        FieldReportResponseInput input,
-        string respondedBy)
+    FieldReportResponseInput input,
+    string respondedBy,
+    string respondingTeam,
+    int currentUserId)
     {
         if (input.FieldReportId <= 0)
             throw new ArgumentException("Invalid field report.");
@@ -546,6 +675,10 @@ public class FieldReportService
 
         if (string.IsNullOrWhiteSpace(respondedBy))
             throw new ArgumentException("Responded by is required.");
+
+        if (respondingTeam != "TechTeam" &&
+            respondingTeam != "OperationTeam")
+            throw new ArgumentException("Invalid responding team.");
 
         if (!AllowedStatuses.Contains(input.Status))
             throw new ArgumentException("Invalid issue status.");
@@ -558,11 +691,10 @@ public class FieldReportService
 
         try
         {
-            // Lock the parent report row.
-            // This prevents concurrent submissions from exceeding the limit.
-            var reportId = await connection.QuerySingleOrDefaultAsync<dynamic>(
+            // Lock parent report and retrieve severity.
+            var report = await connection.QuerySingleOrDefaultAsync<dynamic>(
                 """
-            SELECT id
+            SELECT id, COALESCE(severity, 'Low') AS severity
             FROM public.field_reports
             WHERE id = @ReportId
             FOR UPDATE;
@@ -570,9 +702,14 @@ public class FieldReportService
                 new { ReportId = input.FieldReportId },
                 transaction);
 
-            if (reportId == null)
-                throw new InvalidOperationException("Field report not found.");
-            string reportSeverity = reportId.severity?.ToString() ?? "Low";
+            if (report == null)
+                throw new InvalidOperationException(
+                    "Field report not found.");
+
+            string reportSeverity =
+                Convert.ToString(report.severity) ?? "Low";
+
+            // Check response limit.
             var responseCount = await connection.ExecuteScalarAsync<int>(
                 """
             SELECT COUNT(*)
@@ -588,6 +725,7 @@ public class FieldReportService
                     "Maximum conversation limit reached for this field report.");
             }
 
+            // Insert response.
             var responseId = await connection.ExecuteScalarAsync<int>(
                 """
             INSERT INTO public.field_report_responses
@@ -615,6 +753,7 @@ public class FieldReportService
                 },
                 transaction);
 
+            // Update parent report status.
             await connection.ExecuteAsync(
                 """
             UPDATE public.field_reports
@@ -628,25 +767,34 @@ public class FieldReportService
                 },
                 transaction);
 
+            // Commit response transaction.
             await transaction.CommitAsync();
 
-           
-            // Notify OperationTeam after the response is successfully saved.
+            // Notify the opposite team.
+            string recipientTeam =
+                respondingTeam == "TechTeam"
+                    ? "OperationTeam"
+                    : "TechTeam";
+
             try
             {
                 await _notificationService.CreateTeamNotificationAsync(
-                    recipientTeam: "OperationTeam",
+                    recipientTeam: recipientTeam,
                     title: "Field Report Updated",
-                    message: $"TechTeam has responded to Field Report #{input.FieldReportId}.",
+                    message: $"{respondingTeam} has responded to Field Report #{input.FieldReportId}.",
                     notificationType: "FieldReportResponse",
                     referenceId: input.FieldReportId,
-                    severity: reportSeverity
+                    severity: reportSeverity,
+                    excludeUserId: currentUserId
                 );
             }
             catch (Exception ex)
             {
-                // Log the notification failure.
-                // Do not fail the response that has already been saved.
+                // Notification failure should not affect saved response.
+                _logger.LogError(
+                    ex,
+                    "Failed to create notification for Field Report {ReportId}",
+                    input.FieldReportId);
             }
 
             return responseId;

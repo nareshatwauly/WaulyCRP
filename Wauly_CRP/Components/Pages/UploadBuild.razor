@@ -140,7 +140,7 @@
                     <label class="form-label">Release Type</label>
 
                     <select class="form-select" @bind="releaseType">
-                        <option value="Stable">Stable</option>
+                        <option value="Production">Production</option>
                         <option value="Beta">Beta</option>
                     </select>
                 </div>
@@ -179,7 +179,7 @@
     private int platformId = 0;
 
     private string version = "";
-    private string releaseType = "Stable";
+    private string releaseType = "Production";
 
     private IBrowserFile? selectedFile;
     private IBrowserFile? selectedReleaseNotesFile;
@@ -470,7 +470,7 @@
             // Reset form after successful upload
             platformId = 0;
             version = "";
-            releaseType = "Stable";
+            releaseType = "Production";
 
             selectedFile = null;
             fileInputKey++;
