@@ -63,8 +63,39 @@ public class HardwareDetailService
         return rows.ToList();
     }
 
+    public async Task<bool> ExistsByHardwareModelAsync(string hardwareModel, int? excludeId = null)
+    {
+        var trimmedModel = hardwareModel.Trim();
+        if (string.IsNullOrWhiteSpace(trimmedModel))
+            return false;
+
+        const string sql = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM public.hardware_details
+                WHERE LOWER(TRIM(hardware_model)) = LOWER(@HardwareModel)
+                  AND (@ExcludeId IS NULL OR id <> @ExcludeId)
+            );
+            """;
+
+        await using var connection = await _dbConnectionFactory.CreateConnectionAsync();
+        return await connection.ExecuteScalarAsync<bool>(sql, new
+        {
+            HardwareModel = trimmedModel,
+            ExcludeId = excludeId
+        });
+    }
+
     public async Task<int> CreateAsync(HardwareDetail item)
     {
+        var hardwareModel = item.HardwareModel.Trim();
+
+        if (await ExistsByHardwareModelAsync(hardwareModel))
+        {
+            throw new InvalidOperationException(
+                $"A hardware detail with Hardware Model '{hardwareModel}' already exists.");
+        }
+
         const string sql = """
             INSERT INTO public.hardware_details
                 (hardware_model, display_hardware_identifier, platform_id, manufacturer, specifications, is_active, created_at)
@@ -78,7 +109,7 @@ public class HardwareDetailService
             await using var connection = await _dbConnectionFactory.CreateConnectionAsync();
             return await connection.ExecuteScalarAsync<int>(sql, new
             {
-                HardwareModel = item.HardwareModel.Trim(),
+                HardwareModel = hardwareModel,
                 DisplayHardwareIdentifier = item.DisplayHardwareIdentifier.Trim(),
                 item.PlatformId,
                 Manufacturer = string.IsNullOrWhiteSpace(item.Manufacturer) ? null : item.Manufacturer.Trim(),
@@ -89,11 +120,20 @@ public class HardwareDetailService
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
         {
             throw new InvalidOperationException(
-                $"A hardware detail with Display Hardware Identifier '{item.DisplayHardwareIdentifier.Trim()}' already exists.");
+                $"A hardware detail with Hardware Model '{hardwareModel}' already exists.");
         }
     }
+
     public async Task<bool> UpdateAsync(HardwareDetail item)
     {
+        var hardwareModel = item.HardwareModel.Trim();
+
+        if (await ExistsByHardwareModelAsync(hardwareModel, item.Id))
+        {
+            throw new InvalidOperationException(
+                $"A hardware detail with Hardware Model '{hardwareModel}' already exists.");
+        }
+
         const string sql = """
             UPDATE public.hardware_details
             SET
@@ -113,7 +153,7 @@ public class HardwareDetailService
             var rows = await connection.ExecuteAsync(sql, new
             {
                 item.Id,
-                HardwareModel = item.HardwareModel.Trim(),
+                HardwareModel = hardwareModel,
                 DisplayHardwareIdentifier = item.DisplayHardwareIdentifier.Trim(),
                 item.PlatformId,
                 Manufacturer = string.IsNullOrWhiteSpace(item.Manufacturer) ? null : item.Manufacturer.Trim(),
@@ -126,7 +166,7 @@ public class HardwareDetailService
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
         {
             throw new InvalidOperationException(
-                $"A hardware detail with Display Hardware Identifier '{item.DisplayHardwareIdentifier.Trim()}' already exists.");
+                $"A hardware detail with Hardware Model '{hardwareModel}' already exists.");
         }
     }
 
