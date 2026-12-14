@@ -289,19 +289,37 @@
         try
         {
             var buildTask = FieldReportService.GetBuildInfoAsync(BuildId);
-            var hardwareTask = HardwareDetailService.GetAllAsync();
+            var hardwareTask = HardwareDetailService.GetActiveAsync();
 
             await Task.WhenAll(buildTask, hardwareTask);
 
             buildInfo = buildTask.Result;
-            hardwareModels = (hardwareTask.Result ?? new())
-                .Where(x => x.IsActive)
-                .OrderBy(x => x.HardwareModel)
-                .ToList();
+            var allActiveHardware = hardwareTask.Result ?? new();
 
             if (buildInfo != null)
             {
                 report.ReleaseBuildId = buildInfo.BuildId;
+
+                if (!string.IsNullOrWhiteSpace(buildInfo.PlatformName))
+                {
+                    hardwareModels = allActiveHardware
+                        .Where(x => !string.IsNullOrWhiteSpace(x.PlatformName) &&
+                                    string.Equals(x.PlatformName.Trim(), buildInfo.PlatformName.Trim(), StringComparison.OrdinalIgnoreCase))
+                        .OrderBy(x => x.HardwareModel)
+                        .ToList();
+                }
+                else
+                {
+                    hardwareModels = allActiveHardware
+                        .OrderBy(x => x.HardwareModel)
+                        .ToList();
+                }
+            }
+            else
+            {
+                hardwareModels = allActiveHardware
+                    .OrderBy(x => x.HardwareModel)
+                    .ToList();
             }
         }
         catch (Exception ex)
