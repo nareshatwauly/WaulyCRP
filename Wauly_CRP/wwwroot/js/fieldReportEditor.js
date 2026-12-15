@@ -1,47 +1,47 @@
-﻿let editor = null;
+﻿const editors = new Map();
+let lastActiveEditor = null;
 
-export function initializeEditor(element) {
-
+export function initializeEditor(element, placeholder = 'Enter your investigation and resolution details...') {
     if (!element || !element.isConnected) {
         return false;
     }
 
-    // Prevent duplicate initialization
     let existingEditor = Quill.find(element);
-
     if (existingEditor) {
-        editor = existingEditor;
+        editors.set(element, existingEditor);
+        lastActiveEditor = existingEditor;
         return true;
     }
 
-    editor = new Quill(element, {
+    const quillInstance = new Quill(element, {
         theme: 'snow',
-        placeholder: 'Enter your investigation and resolution details...',
+        placeholder: placeholder,
         modules: {
             toolbar: [
                 ['bold', 'italic', 'underline'],
                 [{ list: 'ordered' }, { list: 'bullet' }],
                 [{ align: [] }]
-                
             ]
         }
     });
 
+    editors.set(element, quillInstance);
+    lastActiveEditor = quillInstance;
     return true;
 }
 
-export function getEditorContent() {
-
-    if (!editor) {
+export function getEditorContent(element) {
+    const target = (element && editors.get(element)) || lastActiveEditor;
+    if (!target) {
         return '';
     }
 
-    return editor.root.innerHTML;
+    return target.root.innerHTML;
 }
 
-export function clearEditor() {
-
-    if (editor) {
-        editor.setText('');
+export function clearEditor(element) {
+    const target = (element && editors.get(element)) || lastActiveEditor;
+    if (target) {
+        target.setText('');
     }
 }

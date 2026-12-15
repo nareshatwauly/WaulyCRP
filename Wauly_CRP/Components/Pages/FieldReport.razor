@@ -2,14 +2,16 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "OperationTeamOnly")]
 
 @using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@using System.Text.RegularExpressions
 @using Wauly_CRP.Models
 @using FieldReportModel = Wauly_CRP.Models.FieldReport
 @using Wauly_CRP.Services
 
 @inject FieldReportService FieldReportService
 @inject NavigationManager Navigation
-
 @inject HardwareDetailService HardwareDetailService
+@inject IJSRuntime JS
 
 <PageTitle>Submit Field Report</PageTitle>
 
@@ -83,7 +85,7 @@
                 }
 
                 <EditForm Model="@report"
-                          OnSubmit="@(async (EditContext _) => await SubmitReportAsync())">
+                          OnSubmit="@(async (EditContext _) => await HandleSubmit())">
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">
@@ -136,6 +138,7 @@
                             <InputText class="form-control"
                                        @bind-Value="report.DisplayHardwareIdentifier" />
                         </div>
+
                         <div class="col-md-6 mb-3">
                             <label class="form-label">
                                 Severity <span class="text-danger">*</span>
@@ -163,14 +166,18 @@
                                 Issue Description <span class="text-danger">*</span>
                             </label>
 
-                            <InputTextArea class="form-control"
-                                           @bind-Value="report.IssueDescription"
-                                           rows="6"
-                                           placeholder="Describe the issue observed..." />
+                            <div @ref="issueEditorElement"
+                                 class="field-report-quill"
+                                 style="height:200px;">
+                            </div>
 
-                            @if (submitted && string.IsNullOrWhiteSpace(report.IssueDescription))
+                            <div class="form-text mt-3">
+                                <strong>Note:</strong> Please provide the error logs, screenshots, and a detailed description of the issue
+                            </div>
+
+                            @if (submitted && isIssueDescriptionEmpty)
                             {
-                                <small class="text-danger">
+                                <small class="text-danger d-block mt-1">
                                     Issue description is required.
                                 </small>
                             }
@@ -225,6 +232,54 @@
                         </div>
                     }
 
+                    <hr />
+
+                    <div class="mb-3">
+                        <label class="form-label">Error Logs (Optional)</label>
+
+                        <InputFile OnChange="HandleErrorLogSelection"
+                                   accept=".zip,.txt,.pdf"
+                                   multiple />
+
+                        <div class="form-text">
+                            Maximum 5 error log files. ZIP, TXT, PDF only.
+                            Maximum file size: 10 MB per file.
+                        </div>
+                    </div>
+
+                    @if (selectedErrorLogs.Count > 0)
+                    {
+                        <div class="mb-4">
+                            <h6>Selected Error Logs</h6>
+
+                            @foreach (var logFile in selectedErrorLogs)
+                            {
+                                <div class="d-flex justify-content-between align-items-center border rounded p-2 mb-2">
+                                    <div>
+                                        <div class="fw-semibold">@logFile.Name</div>
+                                        <small class="text-muted">
+                                            @FormatFileSize(logFile.Size)
+                                        </small>
+                                    </div>
+
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-danger"
+                                            @onclick="() => RemoveErrorLog(logFile)"
+                                            disabled="@isSubmitting">
+                                        Remove
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrWhiteSpace(logError))
+                    {
+                        <div class="alert alert-warning">
+                            @logError
+                        </div>
+                    }
+
                     <div class="d-flex justify-content-end gap-2">
                         <button type="button"
                                 class="btn btn-outline-secondary"
@@ -257,10 +312,16 @@
     [Parameter]
     public int BuildId { get; set; }
 
+    private ElementReference issueEditorElement;
+    private IJSObjectReference? editorModule;
+    private bool _editorInitialized = false;
+
     private List<HardwareDetail> hardwareModels = new();
 
-    private FieldReportBuildInfo? buildInfo;
+    private bool submitted = false;
+    private bool isIssueDescriptionEmpty = false;
 
+    private FieldReportBuildInfo? buildInfo;
     private FieldReportModel report = new();
 
     private sealed class SelectedAttachment
@@ -273,16 +334,46 @@
     }
 
     private readonly List<SelectedAttachment> selectedFiles = new();
+    private readonly List<SelectedAttachment> selectedErrorLogs = new();
 
     private bool isLoading = true;
     private bool isSubmitting;
-    private bool submitted;
 
     private string? errorMessage;
     private string? fileError;
+    private string? logError;
 
     private const int MaxFiles = 5;
+    private const int MaxLogFiles = 5;
     private const long MaxFileSize = 10 * 1024 * 1024;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_editorInitialized && !isLoading && buildInfo != null)
+        {
+            await InitializeIssueEditorAsync();
+        }
+    }
+
+    private async Task InitializeIssueEditorAsync()
+    {
+        try
+        {
+            editorModule ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./js/fieldReportEditor.js");
+
+            _editorInitialized = await editorModule.InvokeAsync<bool>(
+                "initializeEditor",
+                issueEditorElement,
+                "Describe the issue observed...");
+        }
+        catch (Exception ex)
+        {
+            _editorInitialized = false;
+            Console.WriteLine("Issue editor initialization failed: " + ex.Message);
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -385,18 +476,17 @@
 
             try
             {
-                // Read the browser file immediately while its browser file ID is valid.
                 await using var stream = file.OpenReadStream(MaxFileSize);
                 using var memoryStream = new MemoryStream();
 
                 await stream.CopyToAsync(memoryStream);
 
                 selectedFiles.Add(new SelectedAttachment
-                {
-                    Name = file.Name,
-                    ContentType = file.ContentType,
-                    Content = memoryStream.ToArray()
-                });
+                    {
+                        Name = file.Name,
+                        ContentType = file.ContentType,
+                        Content = memoryStream.ToArray()
+                    });
             }
             catch (Exception ex)
             {
@@ -411,13 +501,108 @@
         fileError = null;
     }
 
-    private async Task SubmitReportAsync()
+    private async Task HandleErrorLogSelection(InputFileChangeEventArgs e)
+    {
+        logError = null;
+
+        IReadOnlyList<IBrowserFile> incomingFiles;
+
+        try
+        {
+            incomingFiles = e.GetMultipleFiles(MaxLogFiles);
+        }
+        catch (InvalidOperationException)
+        {
+            logError = $"Maximum {MaxLogFiles} error log files are allowed.";
+            return;
+        }
+
+        foreach (var file in incomingFiles)
+        {
+            if (selectedErrorLogs.Count >= MaxLogFiles)
+            {
+                logError = $"Maximum {MaxLogFiles} error log files are allowed.";
+                break;
+            }
+
+            var extension = Path.GetExtension(file.Name).ToLowerInvariant();
+
+            if (extension is not ".zip" and not ".txt" and not ".pdf")
+            {
+                logError = $"{file.Name}: Only ZIP, TXT and PDF files are allowed.";
+                continue;
+            }
+
+            if (file.Size <= 0)
+            {
+                logError = $"{file.Name}: The file is empty.";
+                continue;
+            }
+
+            if (file.Size > MaxFileSize)
+            {
+                logError = $"{file.Name}: File size must not exceed 10 MB.";
+                continue;
+            }
+
+            if (selectedErrorLogs.Any(x =>
+                    string.Equals(x.Name, file.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                logError = $"{file.Name}: This file is already selected.";
+                continue;
+            }
+
+            try
+            {
+                await using var stream = file.OpenReadStream(MaxFileSize);
+                using var memoryStream = new MemoryStream();
+
+                await stream.CopyToAsync(memoryStream);
+
+                selectedErrorLogs.Add(new SelectedAttachment
+                    {
+                        Name = file.Name,
+                        ContentType = file.ContentType,
+                        Content = memoryStream.ToArray()
+                    });
+            }
+            catch (Exception ex)
+            {
+                logError = $"Failed to read {file.Name}: {ex.Message}";
+            }
+        }
+    }
+
+    private void RemoveErrorLog(SelectedAttachment file)
+    {
+        selectedErrorLogs.Remove(file);
+        logError = null;
+    }
+
+    private async Task HandleSubmit()
     {
         submitted = true;
         errorMessage = null;
 
         if (isSubmitting)
             return;
+
+        string htmlContent = string.Empty;
+        if (editorModule != null)
+        {
+            htmlContent = await editorModule.InvokeAsync<string>(
+                "getEditorContent",
+                issueEditorElement);
+        }
+
+        report.IssueDescription = htmlContent;
+
+        var plainText = Regex
+            .Replace(htmlContent ?? string.Empty, "<.*?>", string.Empty)
+            .Replace("&nbsp;", " ")
+            .Trim();
+
+        isIssueDescriptionEmpty = string.IsNullOrWhiteSpace(plainText);
 
         if (buildInfo == null)
         {
@@ -431,8 +616,15 @@
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(report.IssueDescription))
+        if (string.IsNullOrWhiteSpace(report.Severity))
         {
+            errorMessage = "Please select severity.";
+            return;
+        }
+
+        if (isIssueDescriptionEmpty)
+        {
+            report.IssueDescription = string.Empty;
             errorMessage = "Issue Description is required.";
             return;
         }
@@ -443,20 +635,51 @@
             return;
         }
 
+        if (selectedErrorLogs.Count > MaxLogFiles)
+        {
+            errorMessage = $"Maximum {MaxLogFiles} error log files are allowed.";
+            return;
+        }
+
+        await SubmitReportAsync();
+    }
+
+    private async Task SubmitReportAsync()
+    {
         isSubmitting = true;
 
         try
         {
-            var attachments = selectedFiles
-    .Select(file => (
-        Name: file.Name,
-        ContentType: file.ContentType,
-        Content: file.Content))
-    .ToList();
+            // var attachments = selectedFiles
+            //     .Select(file => (
+            //         Name: file.Name,
+            //         ContentType: file.ContentType,
+            //         Content: file.Content))
+            //     .ToList();
+            var allAttachments = selectedFiles
+                    .Concat(selectedErrorLogs)
+                    .Select(file => (
+                        Name: file.Name,
+                        ContentType: file.ContentType,
+                        Content: file.Content))
+                    .ToList();
 
+            var errorLogAttachments = selectedErrorLogs
+                .Select(file => (
+                    Name: file.Name,
+                    ContentType: file.ContentType,
+                    Content: file.Content))
+                .ToList();
+
+            // Update FieldReportService.CreateReportAsync if your backend accepts error log attachments separately
+            _ = errorLogAttachments;
+
+            // var reportId = await FieldReportService.CreateReportAsync(
+            //     report,
+            //     attachments);
             var reportId = await FieldReportService.CreateReportAsync(
-                report,
-                attachments);
+                    report,
+                    allAttachments);
 
             Navigation.NavigateTo($"/field-report/details/{reportId}");
         }

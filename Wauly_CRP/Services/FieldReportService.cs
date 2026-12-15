@@ -14,17 +14,38 @@ public class FieldReportService
     private readonly BlobStorageService _blobStorageService;
     private readonly NotificationService _notificationService;
 
-    private const int MaxAttachments = 5;
+    private const int MaxScreenshots = 5;
+    private const int MaxErrorLogs = 5;
+    private const int MaxTotalAttachments = MaxScreenshots + MaxErrorLogs; // 10 total
     private const long MaxAttachmentSize = 10 * 1024 * 1024;
 
     private const int MaxResponsesPerReport = 10;
+
+    private static readonly HashSet<string> ScreenshotExtensions =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".png",
+            ".jpg",
+            ".jpeg"
+        };
+
+    private static readonly HashSet<string> ErrorLogExtensions =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".zip",
+            ".txt",
+            ".pdf"
+        };
 
     private static readonly HashSet<string> AllowedExtensions =
         new(StringComparer.OrdinalIgnoreCase)
         {
             ".png",
             ".jpg",
-            ".jpeg"
+            ".jpeg",
+            ".zip",
+            ".txt",
+            ".pdf"
         };
 
     public FieldReportService(
@@ -267,12 +288,15 @@ public class FieldReportService
             throw new InvalidOperationException(
                 "Issue Description is required.");
 
-        // Screenshot count validation
-        if (attachments.Count > MaxAttachments)
+        // Total attachment count validation (max 5 screenshots + max 5 error logs = 10)
+        if (attachments.Count > MaxTotalAttachments)
             throw new InvalidOperationException(
-                "Maximum 5 screenshots are allowed.");
+                $"Maximum {MaxTotalAttachments} total files are allowed ({MaxScreenshots} screenshots and {MaxErrorLogs} error logs).");
 
-        // Screenshot validation
+        // Per-type count and file validation
+        int screenshotCount = 0;
+        int errorLogCount = 0;
+
         foreach (var file in attachments)
         {
             if (string.IsNullOrWhiteSpace(file.Name) ||
@@ -288,14 +312,29 @@ public class FieldReportService
             if (!AllowedExtensions.Contains(extension))
             {
                 throw new InvalidOperationException(
-                    $"Invalid screenshot file: {file.Name}. " +
-                    "Only PNG, JPG and JPEG files are allowed.");
+                    $"Invalid attachment file: {file.Name}. " +
+                    "Screenshots must be PNG, JPG or JPEG; error logs must be ZIP, TXT or PDF.");
             }
 
             if (file.Content.Length > MaxAttachmentSize)
             {
                 throw new InvalidOperationException(
                     $"{file.Name} exceeds the 10 MB limit.");
+            }
+
+            if (ScreenshotExtensions.Contains(extension))
+            {
+                screenshotCount++;
+                if (screenshotCount > MaxScreenshots)
+                    throw new InvalidOperationException(
+                        $"Maximum {MaxScreenshots} screenshots are allowed.");
+            }
+            else if (ErrorLogExtensions.Contains(extension))
+            {
+                errorLogCount++;
+                if (errorLogCount > MaxErrorLogs)
+                    throw new InvalidOperationException(
+                        $"Maximum {MaxErrorLogs} error log files are allowed.");
             }
         }
 
@@ -365,11 +404,10 @@ public class FieldReportService
                         report.DisplayHardwareIdentifier?.Trim(),
                     IssueDescription = report.IssueDescription.Trim(),
                     severity = report.Severity.ToString()
-                    
                 },
                 transaction);
 
-            // Upload screenshots to Blob Storage
+            // Upload attachments to Blob Storage
             foreach (var file in attachments)
             {
                 var safeFileName = SanitizeFileName(file.Name);
@@ -392,19 +430,19 @@ public class FieldReportService
 
                 // Insert attachment metadata
                 const string insertAttachmentSql = """
-        INSERT INTO field_report_attachments
-        (
-            field_report_id,
-            file_name,
-            file_path
-        )
-        VALUES
-        (
-            @FieldReportId,
-            @FileName,
-            @FilePath
-        )
-        """;
+                    INSERT INTO field_report_attachments
+                    (
+                        field_report_id,
+                        file_name,
+                        file_path
+                    )
+                    VALUES
+                    (
+                        @FieldReportId,
+                        @FileName,
+                        @FilePath
+                    )
+                    """;
 
                 await connection.ExecuteAsync(
                     insertAttachmentSql,
@@ -427,7 +465,8 @@ public class FieldReportService
                     title: "New Field Report",
                     message: $"A new issue has been reported by {report.CustomerName}.",
                     notificationType: "FieldReportCreated",
-                    referenceId: reportId, severity: report.Severity);
+                    referenceId: reportId,
+                    severity: report.Severity);
             }
             catch (Exception ex)
             {
@@ -514,6 +553,9 @@ public class FieldReportService
             ".png" => "image/png",
             ".jpg" => "image/jpeg",
             ".jpeg" => "image/jpeg",
+            ".zip" => "application/zip",
+            ".txt" => "text/plain",
+            ".pdf" => "application/pdf",
             _ => "application/octet-stream"
         };
     }
@@ -524,15 +566,13 @@ public class FieldReportService
         public int ReportCount { get; set; }
     }
 
-    
-
     private static readonly string[] AllowedStatuses =
     {
-    "Open",
-    "In Progress",
-    "Resolved",
-    "Closed"
-};
+        "Open",
+        "In Progress",
+        "Resolved",
+        "Closed"
+    };
 
     public async Task<int> SaveResponseAsync(
         FieldReportResponseInput input,
@@ -562,11 +602,11 @@ public class FieldReportService
             // This prevents concurrent submissions from exceeding the limit.
             var reportId = await connection.QuerySingleOrDefaultAsync<dynamic>(
                 """
-            SELECT id
-            FROM public.field_reports
-            WHERE id = @ReportId
-            FOR UPDATE;
-            """,
+                SELECT id
+                FROM public.field_reports
+                WHERE id = @ReportId
+                FOR UPDATE;
+                """,
                 new { ReportId = input.FieldReportId },
                 transaction);
 
@@ -575,10 +615,10 @@ public class FieldReportService
             string reportSeverity = reportId.severity?.ToString() ?? "Low";
             var responseCount = await connection.ExecuteScalarAsync<int>(
                 """
-            SELECT COUNT(*)
-            FROM public.field_report_responses
-            WHERE field_report_id = @ReportId;
-            """,
+                SELECT COUNT(*)
+                FROM public.field_report_responses
+                WHERE field_report_id = @ReportId;
+                """,
                 new { ReportId = input.FieldReportId },
                 transaction);
 
@@ -590,22 +630,22 @@ public class FieldReportService
 
             var responseId = await connection.ExecuteScalarAsync<int>(
                 """
-            INSERT INTO public.field_report_responses
-            (
-                field_report_id,
-                status,
-                comments,
-                responded_by
-            )
-            VALUES
-            (
-                @ReportId,
-                @Status,
-                @Comments,
-                @RespondedBy
-            )
-            RETURNING id;
-            """,
+                INSERT INTO public.field_report_responses
+                (
+                    field_report_id,
+                    status,
+                    comments,
+                    responded_by
+                )
+                VALUES
+                (
+                    @ReportId,
+                    @Status,
+                    @Comments,
+                    @RespondedBy
+                )
+                RETURNING id;
+                """,
                 new
                 {
                     ReportId = input.FieldReportId,
@@ -617,10 +657,10 @@ public class FieldReportService
 
             await connection.ExecuteAsync(
                 """
-            UPDATE public.field_reports
-            SET status = @Status
-            WHERE id = @ReportId;
-            """,
+                UPDATE public.field_reports
+                SET status = @Status
+                WHERE id = @ReportId;
+                """,
                 new
                 {
                     input.Status,
@@ -630,7 +670,6 @@ public class FieldReportService
 
             await transaction.CommitAsync();
 
-           
             // Notify OperationTeam after the response is successfully saved.
             try
             {
@@ -665,17 +704,17 @@ public class FieldReportService
             await _dbConnectionFactory.CreateConnectionAsync();
 
         const string sql = """
-        SELECT
-            id AS Id,
-            field_report_id AS FieldReportId,
-            status AS Status,
-            comments AS Comments,
-            responded_by AS RespondedBy,
-            created_at AS CreatedAt
-        FROM public.field_report_responses
-        WHERE field_report_id = @ReportId
-        ORDER BY created_at DESC, id DESC;
-        """;
+            SELECT
+                id AS Id,
+                field_report_id AS FieldReportId,
+                status AS Status,
+                comments AS Comments,
+                responded_by AS RespondedBy,
+                created_at AS CreatedAt
+            FROM public.field_report_responses
+            WHERE field_report_id = @ReportId
+            ORDER BY created_at DESC, id DESC;
+            """;
 
         var responses = (await connection.QueryAsync<FieldReportResponse>(
             sql, new { ReportId = reportId })).ToList();
@@ -686,17 +725,17 @@ public class FieldReportService
         var responseIds = responses.Select(x => x.Id).ToArray();
 
         const string attachmentSql = """
-        SELECT
-            id AS Id,
-            response_id AS ResponseId,
-            file_name AS FileName,
-            file_path AS FilePath,
-            content_type AS ContentType,
-            uploaded_at AS UploadedAt
-        FROM public.field_report_response_attachments
-        WHERE response_id = ANY(@ResponseIds)
-        ORDER BY uploaded_at;
-        """;
+            SELECT
+                id AS Id,
+                response_id AS ResponseId,
+                file_name AS FileName,
+                file_path AS FilePath,
+                content_type AS ContentType,
+                uploaded_at AS UploadedAt
+            FROM public.field_report_response_attachments
+            WHERE response_id = ANY(@ResponseIds)
+            ORDER BY uploaded_at;
+            """;
 
         var attachments =
             await connection.QueryAsync<FieldReportResponseAttachment>(
@@ -726,10 +765,10 @@ public class FieldReportService
 
         return await connection.ExecuteScalarAsync<int>(
             """
-        SELECT COUNT(*)
-        FROM public.field_report_responses
-        WHERE field_report_id = @ReportId;
-        """,
+            SELECT COUNT(*)
+            FROM public.field_report_responses
+            WHERE field_report_id = @ReportId;
+            """,
             new { ReportId = reportId });
     }
 
@@ -751,10 +790,10 @@ public class FieldReportService
 
         var allowedTypes = new[]
         {
-        "image/png",
-        "image/jpeg",
-        "image/webp"
-    };
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+        };
 
         if (!allowedTypes.Contains(file.ContentType))
             throw new InvalidOperationException(
@@ -790,22 +829,22 @@ public class FieldReportService
                 await _dbConnectionFactory.CreateConnectionAsync();
 
             const string sql = @"
-            INSERT INTO field_report_response_attachments
-            (
-                response_id,
-                file_name,
-                file_path,
-                content_type,
-                uploaded_at
-            )
-            VALUES
-            (
-                @ResponseId,
-                @FileName,
-                @FilePath,
-                @ContentType,
-                NOW()
-            );";
+                INSERT INTO field_report_response_attachments
+                (
+                    response_id,
+                    file_name,
+                    file_path,
+                    content_type,
+                    uploaded_at
+                )
+                VALUES
+                (
+                    @ResponseId,
+                    @FileName,
+                    @FilePath,
+                    @ContentType,
+                    NOW()
+                );";
 
             await connection.ExecuteAsync(sql, new
             {
@@ -830,15 +869,15 @@ public class FieldReportService
             await _dbConnectionFactory.CreateConnectionAsync();
 
         const string sql = @"
-        SELECT
-            id AS Id,
-            response_id AS ResponseId,
-            file_name AS FileName,
-            file_path AS FilePath,
-            content_type AS ContentType,
-            uploaded_at AS UploadedAt
-        FROM field_report_response_attachments
-        WHERE id = @AttachmentId;";
+            SELECT
+                id AS Id,
+                response_id AS ResponseId,
+                file_name AS FileName,
+                file_path AS FilePath,
+                content_type AS ContentType,
+                uploaded_at AS UploadedAt
+            FROM field_report_response_attachments
+            WHERE id = @AttachmentId;";
 
         return await connection.QueryFirstOrDefaultAsync
             <FieldReportResponseAttachment>(
