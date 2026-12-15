@@ -305,6 +305,49 @@ app.MapGet(
     .RequireAuthorization();
 
 // Download Field Report screenshot from Azure Blob Storage
+//app.MapGet(
+//    "/download-field-report-attachment/{attachmentId:int}",
+//    async Task<IResult> (
+//        int attachmentId,
+//        FieldReportService fieldReportService,
+//        BlobStorageService blobStorageService) =>
+//    {
+//        var attachment =
+//            await fieldReportService.GetAttachmentAsync(attachmentId);
+
+//        if (attachment == null)
+//        {
+//            return Results.NotFound("Attachment not found.");
+//        }
+
+//        var stream =
+//            await blobStorageService.DownloadAsync(attachment.FilePath);
+
+//        if (stream == null)
+//        {
+//            return Results.NotFound("File not found in storage.");
+//        }
+
+//        var extension = Path.GetExtension(attachment.FileName)
+//            .ToLowerInvariant();
+
+//        var contentType = extension switch
+//        {
+//            ".png" => "image/png",
+//            ".jpg" => "image/jpeg",
+//            ".jpeg" => "image/jpeg",
+//            _ => "application/octet-stream"
+//        };
+
+//        return Results.File(
+//            stream,
+//            contentType,
+//            attachment.FileName);
+//    })
+//    .RequireAuthorization(policy =>
+//        policy.RequireRole("TechTeam", "OperationTeam"));
+
+// Download Field Report screenshot or error log from Azure Blob Storage
 app.MapGet(
     "/download-field-report-attachment/{attachmentId:int}",
     async Task<IResult> (
@@ -336,6 +379,9 @@ app.MapGet(
             ".png" => "image/png",
             ".jpg" => "image/jpeg",
             ".jpeg" => "image/jpeg",
+            ".zip" => "application/zip",
+            ".txt" => "text/plain",
+            ".pdf" => "application/pdf",
             _ => "application/octet-stream"
         };
 
@@ -344,8 +390,7 @@ app.MapGet(
             contentType,
             attachment.FileName);
     })
-    .RequireAuthorization(policy =>
-        policy.RequireRole("TechTeam", "OperationTeam"));
+    .RequireAuthorization("FieldReportRespond");
 
 app.MapGet(
     "/view-field-report-response-attachment/{attachmentId:int}",
