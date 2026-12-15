@@ -1702,8 +1702,10 @@ body {
 }
 
 .dashboard-history-scroll {
+    position: relative;
     max-height: 540px;
     overflow-y: auto;
+    overflow-x: auto;
     border: 1px solid #e5e7eb;
     border-radius: 8px;
 }
@@ -1715,19 +1717,26 @@ body {
     .dashboard-history-table thead th {
         position: sticky;
         top: 0;
-        z-index: 1;
+        z-index: 10;
+        background: #1c376b !important;
+        color: #ffffff !important;
+        border-color: #17345f !important;
         font-size: 0.8125rem;
         font-weight: 600;
         letter-spacing: 0.02em;
         text-transform: uppercase;
         padding: 0.75rem 0.9rem;
         white-space: nowrap;
+        background-clip: padding-box;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
     }
 
     .dashboard-history-table tbody td {
         padding: 0.7rem 0.9rem;
         font-size: 0.9rem;
         vertical-align: middle;
+        position: relative;
+        z-index: 1;
     }
 
 .dashboard-pagination-bar {
