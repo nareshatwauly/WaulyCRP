@@ -536,15 +536,10 @@
             responseInput.FieldReportId = ReportId;
             responseInput.Comments = editorContent;
 
-            var currentUserId = int.Parse(
-                user.FindFirst(ClaimTypes.NameIdentifier)!.Value);
-
             var responseId =
                 await FieldReportService.SaveResponseAsync(
                     responseInput,
-                    respondedBy,
-                    team,
-                    currentUserId);
+                    respondedBy);
 
             foreach (var file in responseFiles)
             {
