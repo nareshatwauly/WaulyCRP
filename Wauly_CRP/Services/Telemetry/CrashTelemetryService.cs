@@ -66,8 +66,9 @@ public sealed class CrashTelemetryService
 
     // Batch processing with batch idempotency and per-crash deduplication.
     public async Task<CrashBatchResponse> ProcessBatchAsync(
-        CrashBatchRequest request,
-        CancellationToken cancellationToken)
+     CrashBatchRequest request,
+     CancellationToken cancellationToken,
+     string? submittedBy = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Crashes);

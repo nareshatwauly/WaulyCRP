@@ -1,18 +1,23 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text;
 using Npgsql;
 using Wauly_CRP.Models.Telemetry;
 using Wauly_CRP.Services.Telemetry;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.IdentityModel.Tokens;
 using Wauly_CRP.Components;
 using Wauly_CRP.Data;
 using Wauly_CRP.Models;
 using Wauly_CRP.Services;
 using AppAuthenticationService = Wauly_CRP.Services.AuthenticationService;
 using Dapper;
+using Microsoft.AspNetCore.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -47,9 +52,27 @@ builder.Services.AddSingleton<PasswordHasher<ApplicationUser>>();
 // Azure Blob Storage
 builder.Services.AddSingleton<BlobStorageService>();
 
-// Authentication
+// [JWT ADDED] Read JWT settings from configuration
+var jwtSection = builder.Configuration.GetSection("Jwt");
+var jwtIssuer = jwtSection["Issuer"]
+    ?? throw new InvalidOperationException("Jwt:Issuer is missing.");
+var jwtAudience = jwtSection["Audience"]
+    ?? throw new InvalidOperationException("Jwt:Audience is missing.");
+var jwtKey = jwtSection["Key"]
+    ?? throw new InvalidOperationException("Jwt:Key is missing.");
+var jwtExpiryMinutes = int.TryParse(jwtSection["ExpiryMinutes"], out var mins)
+    ? mins
+    : 60;
+
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+
+// [UPDATED] Keep Cookie as default for existing app, and add JwtBearer scheme
 builder.Services
-    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddAuthentication(options =>
+    {
+        options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    })
     .AddCookie(options =>
     {
         options.Cookie.Name = "Wauly.CRP.Auth";
@@ -62,11 +85,34 @@ builder.Services
 
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
+    })
+    .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = signingKey,
+
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
     });
 
-// Authorization
+// [UPDATED] Existing policies + TelemetryJwt policy using Bearer scheme
 builder.Services.AddAuthorization(options =>
 {
+    options.AddPolicy("TelemetryJwt", policy =>
+    {
+        policy.AuthenticationSchemes.Add(JwtBearerDefaults.AuthenticationScheme);
+        policy.RequireAuthenticatedUser();
+    });
+
     options.AddPolicy("TechTeamOnly", policy =>
         policy.RequireRole("Team Admin", "Team Member")
               .RequireClaim("Team", "TechTeam"));
@@ -177,7 +223,7 @@ app.MapPost(
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Name, user.FullName),
             new(ClaimTypes.Email, user.Email),
-          new Claim(ClaimTypes.Role, user.RoleName ?? string.Empty),
+            new(ClaimTypes.Role, user.RoleName ?? string.Empty),
             new("Team", user.Team)
         };
 
@@ -199,6 +245,74 @@ app.MapPost(
 
         return Results.Redirect("/");
     })
+    .AllowAnonymous();
+
+// [JWT ADDED] Token endpoint for API / device clients calling /api/telemetry/*
+app.MapPost(
+    "/api/telemetry/token",
+    async Task<IResult> (
+        TelemetryTokenRequest request,
+        AppAuthenticationService authenticationService) =>
+    {
+        if (string.IsNullOrWhiteSpace(request.Email) ||
+            string.IsNullOrWhiteSpace(request.Password))
+        {
+            return Results.BadRequest(new
+            {
+                message = "Email and password are required."
+            });
+        }
+
+        var user = await authenticationService.ValidateUserAsync(
+            request.Email,
+            request.Password);
+
+        if (user is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var now = DateTime.UtcNow;
+        var expiresAt = now.AddMinutes(jwtExpiryMinutes);
+
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new(JwtRegisteredClaimNames.Email, user.Email),
+            new(ClaimTypes.Name, user.FullName),
+            new("Team", user.Team),
+            new("scope", "telemetry.write")
+        };
+
+        if (!string.IsNullOrWhiteSpace(user.RoleName))
+        {
+            claims.Add(new Claim(ClaimTypes.Role, user.RoleName));
+        }
+
+        var credentials = new SigningCredentials(
+            signingKey,
+            SecurityAlgorithms.HmacSha256);
+
+        var tokenDescriptor = new JwtSecurityToken(
+            issuer: jwtIssuer,
+            audience: jwtAudience,
+            claims: claims,
+            notBefore: now,
+            expires: expiresAt,
+            signingCredentials: credentials);
+
+        var accessToken = new JwtSecurityTokenHandler()
+            .WriteToken(tokenDescriptor);
+
+        return Results.Ok(new
+        {
+            accessToken,
+            tokenType = "Bearer",
+            expiresIn = jwtExpiryMinutes * 60
+        });
+    })
+    .WithName("IssueTelemetryToken")
+    .WithTags("Telemetry")
     .AllowAnonymous();
 
 // Logout endpoint
@@ -287,7 +401,6 @@ app.MapGet(
             fileDownloadName: build.Value.FileName);
     })
     .RequireAuthorization();
-
 
 // Download Release Notes attachment from Azure Blob Storage
 app.MapGet(
@@ -470,12 +583,13 @@ app.MapGet(
     })
     .RequireAuthorization(policy => policy.RequireRole("Team Admin"));
 
-// Crash telemetry ingestion endpoint.
+// [UPDATED] Crash telemetry ingestion endpoint protected by JWT Bearer policy
 const int MaxCrashBatchSize = 50;
 
 app.MapPost(
     "/api/telemetry/crashes",
     async Task<IResult> (
+        HttpContext httpContext,
         CrashBatchRequest request,
         CrashTelemetryService service,
         CancellationToken cancellationToken) =>
@@ -522,9 +636,13 @@ app.MapPost(
 
         try
         {
+            var callerId = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                            ?? httpContext.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+
             var response = await service.ProcessBatchAsync(
                 request,
-                cancellationToken);
+                cancellationToken,
+                callerId);
 
             return Results.Ok(response);
         }
@@ -536,6 +654,7 @@ app.MapPost(
             });
         }
     })
+    .RequireAuthorization("TelemetryJwt")
     .WithName("SubmitCrashReports")
     .WithTags("Telemetry");
 
@@ -544,3 +663,6 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.Run();
+
+// [JWT ADDED] Request DTO for obtaining a JWT
+public sealed record TelemetryTokenRequest(string Email, string Password);
