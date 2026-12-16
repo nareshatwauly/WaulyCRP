@@ -571,4 +571,46 @@ public sealed class CrashTelemetryService
 
         public string? ResponseJson { get; set; }
     }
+
+    public async Task<GetReleaseIdResponse?> GetLatestReleaseIdAsync(
+    GetReleaseIdRequest request,
+    CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (string.IsNullOrWhiteSpace(request.Version))
+            throw new ArgumentException("Version is required.", nameof(request));
+
+        if (string.IsNullOrWhiteSpace(request.Platform))
+            throw new ArgumentException("Platform is required.", nameof(request));
+
+        const string sql = """
+        SELECT
+            rb.id AS "ReleaseId",
+            rb.version AS "Version",
+            p.name AS "Platform",
+            rb.uploaded_at AS "UploadedAt"
+        FROM public.release_builds rb
+        INNER JOIN public.platforms p
+            ON p.id = rb.platform_id
+        WHERE TRIM(rb.version) = TRIM(@Version)
+          AND LOWER(TRIM(p.name)) = LOWER(TRIM(@Platform))
+          AND p.is_active = TRUE
+        ORDER BY rb.uploaded_at DESC, rb.id DESC
+        LIMIT 1;
+        """;
+
+        await using var connection =
+            await _connectionFactory.CreateConnectionAsync(cancellationToken);
+
+        return await connection.QueryFirstOrDefaultAsync<GetReleaseIdResponse>(
+            new CommandDefinition(
+                sql,
+                new
+                {
+                    Version = request.Version.Trim(),
+                    Platform = request.Platform.Trim()
+                },
+                cancellationToken: cancellationToken));
+    }
 }

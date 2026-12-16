@@ -315,6 +315,57 @@ app.MapPost(
     .WithTags("Telemetry")
     .AllowAnonymous();
 
+// Get latest release ID by Version and Platform (ordered by uploaded_at DESC), protected by JWT
+app.MapPost(
+    "/api/telemetry/get-release-id",
+    async Task<IResult> (
+        GetReleaseIdRequest? request,
+        CrashTelemetryService service,
+        CancellationToken cancellationToken) =>
+    {
+        if (request is null)
+        {
+            return Results.BadRequest(new
+            {
+                message = "Request body is required."
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Version))
+        {
+            return Results.BadRequest(new
+            {
+                message = "Version is required."
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Platform))
+        {
+            return Results.BadRequest(new
+            {
+                message = "Platform is required."
+            });
+        }
+
+        var result = await service.GetLatestReleaseIdAsync(
+            request,
+            cancellationToken);
+
+        if (result is null)
+        {
+            return Results.NotFound(new
+            {
+                message = $"No release build found for Version '{request.Version}' and Platform '{request.Platform}'."
+            });
+        }
+
+        return Results.Ok(result);
+    })
+    .RequireAuthorization("TelemetryJwt")
+    .WithName("GetReleaseID")
+    .WithTags("Telemetry");
+
+
 // Logout endpoint
 app.MapPost(
     "/account/logout",
@@ -666,3 +717,9 @@ app.Run();
 
 // [JWT ADDED] Request DTO for obtaining a JWT
 public sealed record TelemetryTokenRequest(string Email, string Password);
+
+// [GetReleaseID] Request DTO
+public sealed record GetReleaseIdRequest(string Version,string Platform);
+
+// [GetReleaseID] Response DTO
+public sealed record GetReleaseIdResponse(int ReleaseId,string Version,string Platform,DateTime UploadedAt);
