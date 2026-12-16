@@ -1,0 +1,664 @@
+﻿
+/* ============================================
+   WAULY CRP - TELEMETRY DASHBOARD
+   ============================================ */
+
+:root {
+    --telemetry-navy: #193b68;
+    --telemetry-blue: #1769aa;
+    --telemetry-border: #e1e7ef;
+    --telemetry-text: #25364b;
+    --telemetry-muted: #718096;
+}
+
+/* ============================================
+   MAIN CONTAINER
+   ============================================ */
+
+.telemetry-container {
+    display: block;
+    width: 100%;
+    background: #ffffff;
+    border: 1px solid var(--telemetry-border);
+    border-radius: 12px;
+    padding: 26px;
+    box-shadow: 0 3px 12px rgba(25, 59, 104, 0.06);
+    color: var(--telemetry-text);
+    box-sizing: border-box;
+}
+
+/* ============================================
+   SUMMARY CARDS
+   ============================================ */
+
+.telemetry-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 32px;
+    width: 100%;
+}
+
+.telemetry-summary-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    padding: 18px;
+    background: #ffffff;
+    border: 1px solid #e1e7ef;
+    border-radius: 12px;
+    box-shadow: 0 3px 10px rgba(25, 59, 104, 0.05);
+    box-sizing: border-box;
+}
+
+.telemetry-summary-icon {
+    width: 46px;
+    height: 46px;
+    min-width: 46px;
+    flex: 0 0 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    font-size: 22px;
+}
+
+    .telemetry-summary-icon.crashes {
+        background: #fff0f0;
+        color: #dc3545;
+    }
+
+    .telemetry-summary-icon.devices {
+        background: #eaf1fc;
+        color: #1769aa;
+    }
+
+    .telemetry-summary-icon.crash-rate {
+        background: #e8f5ff;
+        color: #2563eb;
+    }
+
+    .telemetry-summary-icon.stability {
+        background: #f0eaff;
+        color: #6941c6;
+    }
+
+.telemetry-summary-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.telemetry-summary-label {
+    color: #58677b;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.telemetry-summary-content strong {
+    margin: 3px 0;
+    color: #1c2d43;
+    font-size: 25px;
+    line-height: 1.2;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.telemetry-summary-content small {
+    color: #8793a3;
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+/* ============================================
+   PLATFORM OVERVIEW HEADER
+   ============================================ */
+
+.telemetry-header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 26px;
+}
+
+.telemetry-header-icon {
+    width: 52px;
+    height: 52px;
+    flex: 0 0 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    background: #eaf1fc;
+    color: #315c9a;
+    font-size: 24px;
+}
+
+.telemetry-header h3 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    color: #1c2d43;
+    letter-spacing: -0.35px;
+}
+
+.telemetry-header p {
+    margin: 5px 0 0;
+    color: #7b899a;
+    font-size: 13px;
+}
+
+/* ============================================
+   TABLE WRAPPER
+   ============================================ */
+
+.telemetry-table-wrapper {
+    width: 100%;
+    border: 1px solid #e3e9f1;
+    border-radius: 8px;
+    overflow-x: auto;
+}
+
+/* ============================================
+   TABLE LAYOUT
+   ============================================ */
+
+.telemetry-table {
+    width: 100%;
+    min-width: 760px;
+    margin: 0;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: #ffffff;
+}
+
+    .telemetry-table .telemetry-col-platform {
+        width: 30%;
+    }
+
+    .telemetry-table .telemetry-col-crashes {
+        width: 17%;
+    }
+
+    .telemetry-table .telemetry-col-rate {
+        width: 15%;
+    }
+
+    .telemetry-table .telemetry-col-stability {
+        width: 15%;
+    }
+
+    .telemetry-table .telemetry-col-action {
+        width: 23%;
+    }
+
+    /* ============================================
+   TABLE HEADER
+   ============================================ */
+
+    .telemetry-table thead th {
+        background: #eaf0f9 !important;
+        color: #304863 !important;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0;
+        padding: 17px 20px;
+        white-space: nowrap;
+        vertical-align: middle;
+        border-top: none;
+        border-bottom: 1px solid #d6e0ed;
+    }
+
+    /* ============================================
+   TABLE BODY
+   ============================================ */
+
+    .telemetry-table tbody td {
+        background: #ffffff;
+        color: #45566b;
+        padding: 17px 20px;
+        height: 76px;
+        font-size: 13px;
+        vertical-align: middle;
+        border-bottom: 1px solid #edf1f6;
+        transition: background-color 0.15s ease;
+    }
+
+    .telemetry-table tbody tr:last-child td {
+        border-bottom: none;
+    }
+
+    .telemetry-table tbody tr:hover td {
+        background: #f5f9ff;
+    }
+
+    /* Column alignment */
+
+    .telemetry-table th:nth-child(1),
+    .telemetry-table td:nth-child(1) {
+        text-align: left;
+    }
+
+    .telemetry-table th:nth-child(2),
+    .telemetry-table td:nth-child(2),
+    .telemetry-table th:nth-child(3),
+    .telemetry-table td:nth-child(3),
+    .telemetry-table th:nth-child(4),
+    .telemetry-table td:nth-child(4),
+    .telemetry-table th:nth-child(5),
+    .telemetry-table td:nth-child(5) {
+        text-align: center;
+    }
+
+/* ============================================
+   PLATFORM NAME
+   ============================================ */
+
+.telemetry-platform-name {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+    .telemetry-platform-name strong {
+        font-size: 14px;
+        font-weight: 650;
+        color: #26384e;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+/* ============================================
+   PLATFORM ICON
+   ============================================ */
+
+.telemetry-platform-icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    max-width: 44px;
+    flex: 0 0 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    box-sizing: border-box;
+    border-radius: 12px;
+    overflow: hidden;
+    font-size: 20px;
+}
+
+/* Platform logos */
+
+.telemetry-platform-logo {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-width: 32px;
+    max-height: 32px;
+    object-fit: contain;
+    object-position: center;
+}
+
+/* Platform badge colors */
+
+.telemetry-platform-windows {
+    background: #e7efff;
+    color: #1874c5;
+}
+
+.telemetry-platform-android {
+    background: #e2f6e8;
+    color: #23934d;
+}
+
+.telemetry-platform-webos {
+    background: #fde8f1;
+    color: #c42b70;
+}
+
+.telemetry-platform-tizen {
+    background: #e3f2fc;
+    color: #1679b8;
+}
+
+.telemetry-platform-default {
+    background: #edf1f7;
+    color: #53657a;
+}
+
+/* ============================================
+   CRASH COUNT
+   ============================================ */
+
+.telemetry-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 38px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 8px;
+    background: #fff0f0;
+    color: #c24141;
+    font-size: 14px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ============================================
+   N/A INDICATORS
+   ============================================ */
+
+.telemetry-na {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 50px;
+    padding: 7px 12px;
+    border-radius: 6px;
+    background: #f1f4f8;
+    color: #7a8798;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* ============================================
+   VIEW VERSIONS BUTTON
+   ============================================ */
+
+.telemetry-action-cell {
+    white-space: nowrap;
+    text-align: center;
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+}
+
+    .telemetry-action-cell .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 132px;
+        min-width: 132px;
+        margin: 0 auto;
+        padding: 9px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        transition: all 0.2s ease;
+    }
+
+.telemetry-table .btn-outline-primary {
+    color: #1769aa;
+    border: 1px solid #b7d0ec;
+    background: #fafdff;
+}
+
+    .telemetry-table .btn-outline-primary:hover {
+        background: #1769aa;
+        color: #ffffff;
+        border-color: #1769aa;
+        box-shadow: 0 3px 8px rgba(23, 105, 170, 0.18);
+    }
+
+/* ============================================
+   ALERTS
+   ============================================ */
+
+.telemetry-container .alert {
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+/* ============================================
+   RESPONSIVE
+   ============================================ */
+
+@media (max-width: 1200px) {
+    .telemetry-summary-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .telemetry-container {
+        padding: 16px;
+    }
+
+    .telemetry-header {
+        gap: 12px;
+    }
+
+        .telemetry-header h3 {
+            font-size: 19px;
+        }
+
+    .telemetry-header-icon {
+        width: 44px;
+        height: 44px;
+        flex-basis: 44px;
+        font-size: 20px;
+    }
+
+    .telemetry-table {
+        min-width: 760px;
+    }
+
+        .telemetry-table thead th,
+        .telemetry-table tbody td {
+            padding: 13px 12px;
+        }
+
+    .telemetry-platform-icon {
+        width: 38px;
+        min-width: 38px;
+        max-width: 38px;
+        flex-basis: 38px;
+    }
+
+    .telemetry-platform-logo {
+        max-width: 28px;
+        max-height: 28px;
+    }
+}
+
+@media (max-width: 576px) {
+    .telemetry-summary-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .telemetry-summary-card {
+        padding: 15px;
+    }
+}
+
+
+/* ============================================
+   TELEMETRY PAGE LAYOUT
+   ============================================ */
+
+.telemetry-page {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    width: 100%;
+}
+
+/* Separate cards */
+
+.crash-stability-card,
+.platform-overview-card {
+    width: 100%;
+    background: #ffffff;
+    border: 1px solid #e1e7ef;
+    border-radius: 12px;
+    padding: 24px;
+    box-shadow: 0 3px 12px rgba(25, 59, 104, 0.06);
+    box-sizing: border-box;
+}
+
+/* ============================================
+   CRASH RATE & STABILITY HEADER
+   ============================================ */
+
+.crash-stability-heading {
+    margin-bottom: 18px;
+}
+
+    .crash-stability-heading h4 {
+        margin: 0;
+        color: #1c2d43;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+    }
+
+    .crash-stability-heading p {
+        margin: 5px 0 0;
+        color: #718096;
+        font-size: 13px;
+    }
+
+/* ============================================
+   KPI METRIC CARDS
+   ============================================ */
+
+.crash-stability-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.metric-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    min-height: 104px;
+    padding: 18px;
+    background: #ffffff;
+    border: 1px solid #e1e7ef;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgba(25, 59, 104, 0.04);
+    box-sizing: border-box;
+}
+
+.metric-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    border-radius: 12px;
+    font-size: 21px;
+}
+
+.metric-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.metric-label {
+    color: #566579;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.metric-content strong {
+    margin-top: 2px;
+    color: #1c2d43;
+    font-size: 25px;
+    font-weight: 750;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+.metric-content small {
+    margin-top: 4px;
+    color: #7b899a;
+    font-size: 11px;
+    line-height: 1.35;
+}
+
+/* Metric icon variants */
+
+.metric-crashes .metric-icon {
+    background: #fff0f0;
+    color: #d64b58;
+}
+
+.metric-devices .metric-icon {
+    background: #eaf1fc;
+    color: #2872ad;
+}
+
+.metric-rate .metric-icon {
+    background: #eaf5ff;
+    color: #2676c9;
+}
+
+.metric-stability .metric-icon {
+    background: #f1eafe;
+    color: #7650bd;
+}
+
+/* ============================================
+   PLATFORM OVERVIEW CARD
+   ============================================ */
+
+.platform-overview-card .telemetry-header {
+    margin-bottom: 22px;
+}
+
+.platform-overview-card .telemetry-table-wrapper {
+    border: 1px solid #e3e9f1;
+    border-radius: 8px;
+    overflow-x: auto;
+}
+
+.platform-overview-card .telemetry-table {
+    margin-bottom: 0;
+}
+
+/* ============================================
+   RESPONSIVE KPI LAYOUT
+   ============================================ */
+
+@media (max-width: 1100px) {
+    .crash-stability-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .crash-stability-card,
+    .platform-overview-card {
+        padding: 16px;
+    }
+
+    .crash-stability-metrics {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .metric-card {
+        min-height: 90px;
+        padding: 14px;
+    }
+
+    .crash-stability-heading h4 {
+        font-size: 18px;
+    }
+}

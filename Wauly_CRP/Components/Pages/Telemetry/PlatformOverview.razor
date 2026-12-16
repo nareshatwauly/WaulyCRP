@@ -1,0 +1,276 @@
+﻿@page "/telemetry/platform-overview"
+
+@using Wauly_CRP.Models.Telemetry
+@using Wauly_CRP.Services.Telemetry
+
+@inject PlatformOverviewService PlatformOverviewService
+
+<PageTitle>Platform Overview</PageTitle>
+
+<div class="telemetry-page">
+
+    @if (isLoading)
+    {
+        <div class="text-center py-4">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2">Loading telemetry metrics...</p>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="alert alert-danger">@errorMessage</div>
+    }
+    else
+    {
+        <!-- Separate Crash Rate & Stability Card -->
+        <section class="crash-stability-card">
+
+            <div class="telemetry-header">
+                <div class="telemetry-header-icon">
+                    <i class="bi bi-graph-up-arrow" aria-hidden="true"></i>
+                </div>
+
+                <div>
+                    <h3>Crash Rate &amp; Stability</h3>
+                    <p>Compare crash counts across app versions and OS platforms</p>
+                </div>
+            </div>
+
+            <div class="crash-stability-metrics">
+
+                <div class="metric-card metric-crashes">
+                    <div class="metric-icon">
+                        <i class="bi bi-exclamation-triangle"></i>
+                    </div>
+                    <div class="metric-content">
+                        <span class="metric-label">Total Crashes</span>
+                        <strong>@crashSummary.TotalCrashes</strong>
+                        <small>Across all platforms</small>
+                    </div>
+                </div>
+
+                <div class="metric-card metric-devices">
+                    <div class="metric-icon">
+                        <i class="bi bi-pc-display"></i>
+                    </div>
+                    <div class="metric-content">
+                        <span class="metric-label">Affected Devices</span>
+                        <strong>@crashSummary.AffectedDevices</strong>
+                        <small>Devices reporting crashes</small>
+                    </div>
+                </div>
+
+                <div class="metric-card metric-rate">
+                    <div class="metric-icon">
+                        <i class="bi bi-activity"></i>
+                    </div>
+                    <div class="metric-content">
+                        <span class="metric-label">Crash Rate</span>
+                        <strong>N/A</strong>
+                        <small>Crashes metrics</small>
+                    </div>
+                </div>
+
+                <div class="metric-card metric-stability">
+                    <div class="metric-icon">
+                        <i class="bi bi-shield-check"></i>
+                    </div>
+                    <div class="metric-content">
+                        <span class="metric-label">Stability Score</span>
+                        <strong>N/A</strong>
+                        <small>Stability metrics</small>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Separate Platform Overview Card -->
+        <section class="platform-overview-card">
+
+            <div class="telemetry-header">
+                <div class="telemetry-header-icon">
+                    <i class="bi bi-layers" aria-hidden="true"></i>
+                </div>
+
+                <div>
+                    <h3>Platform Overview</h3>
+                    <p>Crash and stability metrics by platform</p>
+                </div>
+            </div>
+
+            @if (platforms.Count == 0)
+            {
+                <div class="alert alert-info">
+                    No crash reports have been recorded yet.
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive telemetry-table-wrapper">
+                    <table class="table telemetry-table align-middle">
+
+                        <colgroup>
+                            <col class="telemetry-col-platform" />
+                            <col class="telemetry-col-crashes" />
+                            <col class="telemetry-col-rate" />
+                            <col class="telemetry-col-stability" />
+                            <col class="telemetry-col-action" />
+                        </colgroup>
+
+                        <thead>
+                            <tr>
+                                <th>Platform</th>
+                                <th>Total crashes</th>
+                                <th>Crash rate</th>
+                                <th>Stability</th>
+                                <th>View versions</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            @foreach (var platform in platforms)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="telemetry-platform-name">
+                                            <span class="telemetry-platform-icon @GetPlatformCss(platform.Platform)">
+                                                @if (IsImagePlatform(platform.Platform))
+                                                {
+                                                    <img src="@GetPlatformImage(platform.Platform)"
+                                                         alt="@GetPlatformDisplayName(platform.Platform)"
+                                                         class="telemetry-platform-logo" />
+                                                }
+                                                else
+                                                {
+                                                    <i class="@GetPlatformIcon(platform.Platform)"
+                                                       aria-hidden="true"></i>
+                                                }
+                                            </span>
+
+                                            <strong>@GetPlatformDisplayName(platform.Platform)</strong>
+                                        </div>
+                                    </td>
+
+                                    <td>
+                                        <span class="telemetry-count">
+                                            @platform.TotalCrashes
+                                        </span>
+                                    </td>
+
+                                    <td>
+                                        <span class="telemetry-na">N/A</span>
+                                    </td>
+
+                                    <td>
+                                        <span class="telemetry-na">N/A</span>
+                                    </td>
+
+                                    <td class="telemetry-action-cell">
+                                        <button class="btn btn-outline-primary btn-sm"
+                                                @onclick="() => ViewVersions(platform.Platform)">
+                                            <i class="bi bi-eye"></i>
+                                            View Versions
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private List<PlatformCrashSummaryDto> platforms = [];
+    private CrashStabilitySummaryDto crashSummary = new();
+
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var platformResult =
+                await PlatformOverviewService.GetPlatformCrashSummaryAsync();
+
+            platforms = platformResult.ToList();
+
+            crashSummary =
+                await PlatformOverviewService.GetCrashStabilitySummaryAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to load telemetry metrics.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string GetPlatformCss(string platform)
+    {
+        return platform.ToLowerInvariant() switch
+        {
+            "samsungtizen" or "tizen" => "telemetry-platform-tizen",
+            "android" => "telemetry-platform-android",
+            "lgwebos" or "webos" => "telemetry-platform-webos",
+            "windows" => "telemetry-platform-windows",
+            _ => "telemetry-platform-default"
+        };
+    }
+
+    private static string GetPlatformIcon(string platform)
+    {
+        return platform.ToLowerInvariant() switch
+        {
+            "android" => "bi bi-android2",
+            "windows" => "bi bi-windows",
+            _ => "bi bi-device-unknown"
+        };
+    }
+
+    private static string GetPlatformDisplayName(string platform)
+    {
+        return platform.ToLowerInvariant() switch
+        {
+            "samsungtizen" => "Samsung Tizen",
+            "tizen" => "Tizen",
+            "android" => "Android",
+            "lgwebos" => "LG webOS",
+            "webos" => "webOS",
+            "windows" => "Windows",
+            _ => platform
+        };
+    }
+
+    private static bool IsImagePlatform(string platform)
+    {
+        return platform.ToLowerInvariant() switch
+        {
+            "samsungtizen" or "tizen" => true,
+            "lgwebos" or "webos" => true,
+            _ => false
+        };
+    }
+
+    private static string GetPlatformImage(string platform)
+    {
+        return platform.ToLowerInvariant() switch
+        {
+            "samsungtizen" or "tizen" => "images/tizen-logo.png",
+            "lgwebos" or "webos" => "images/LG_WebOS.png",
+            _ => string.Empty
+        };
+    }
+
+    private void ViewVersions(string platform)
+    {
+        // Version details page will be implemented next.
+    }
+}

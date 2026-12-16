@@ -1,4 +1,8 @@
 using System.Security.Claims;
+using Npgsql;
+using Wauly_CRP.Models.Telemetry;
+using Wauly_CRP.Services.Telemetry;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Antiforgery;
@@ -31,6 +35,11 @@ builder.Services.AddScoped<FieldReportService>();
 builder.Services.AddScoped<BuildDownloadService>();
 builder.Services.AddScoped<ApprovalBuildService>();
 builder.Services.AddScoped<HardwareDetailService>();
+
+// Telemetry services
+builder.Services.AddSingleton<TelemetryDbConnectionFactory>();
+builder.Services.AddScoped<CrashTelemetryService>();
+builder.Services.AddScoped<PlatformOverviewService>();
 
 // Password hashing
 builder.Services.AddSingleton<PasswordHasher<ApplicationUser>>();
@@ -460,6 +469,75 @@ app.MapGet(
             fileDownloadName: downloadFileName);
     })
     .RequireAuthorization(policy => policy.RequireRole("Team Admin"));
+
+// Crash telemetry ingestion endpoint.
+const int MaxCrashBatchSize = 50;
+
+app.MapPost(
+    "/api/telemetry/crashes",
+    async Task<IResult> (
+        CrashBatchRequest request,
+        CrashTelemetryService service,
+        CancellationToken cancellationToken) =>
+    {
+        if (request is null)
+        {
+            return Results.BadRequest(new
+            {
+                message = "Request body is required."
+            });
+        }
+
+        if (request.BatchId == Guid.Empty)
+        {
+            return Results.BadRequest(new
+            {
+                message = "BatchId is required."
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.DeviceId))
+        {
+            return Results.BadRequest(new
+            {
+                message = "DeviceId is required."
+            });
+        }
+
+        if (request.Crashes is null || request.Crashes.Count == 0)
+        {
+            return Results.BadRequest(new
+            {
+                message = "At least one crash report is required."
+            });
+        }
+
+        if (request.Crashes.Count > MaxCrashBatchSize)
+        {
+            return Results.BadRequest(new
+            {
+                message = $"Maximum batch size is {MaxCrashBatchSize}."
+            });
+        }
+
+        try
+        {
+            var response = await service.ProcessBatchAsync(
+                request,
+                cancellationToken);
+
+            return Results.Ok(response);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new
+            {
+                message = ex.Message
+            });
+        }
+    })
+    .WithName("SubmitCrashReports")
+    .WithTags("Telemetry");
 
 // Blazor application
 app.MapRazorComponents<App>()
