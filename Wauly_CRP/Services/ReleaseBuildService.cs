@@ -28,6 +28,50 @@ public class ReleaseBuildService
         _blobStorageService = blobStorageService;
     }
 
+    // Get latest release ID by Version and Platform (ordered by uploaded_at DESC)
+    public async Task<GetReleaseIdResponse?> GetLatestReleaseIdAsync(
+        GetReleaseIdRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (string.IsNullOrWhiteSpace(request.Version))
+            throw new ArgumentException("Version is required.", nameof(request));
+
+        if (string.IsNullOrWhiteSpace(request.Platform))
+            throw new ArgumentException("Platform is required.", nameof(request));
+
+        const string sql = """
+            SELECT
+                rb.id AS "ReleaseId",
+                rb.version AS "Version",
+                p.name AS "Platform",
+                rb.uploaded_at AS "UploadedAt",
+                rb.release_type AS "ReleaseType"
+            FROM public.release_builds rb
+            INNER JOIN public.platforms p
+                ON p.id = rb.platform_id
+            WHERE TRIM(rb.version) = TRIM(@Version)
+              AND LOWER(TRIM(p.name)) = LOWER(TRIM(@Platform))
+              AND p.is_active = TRUE
+            ORDER BY rb.uploaded_at DESC, rb.id DESC
+            LIMIT 1;
+            """;
+
+        await using var connection =
+            await _dbConnectionFactory.CreateConnectionAsync(cancellationToken);
+
+        return await connection.QueryFirstOrDefaultAsync<GetReleaseIdResponse>(
+            new CommandDefinition(
+                sql,
+                new
+                {
+                    Version = request.Version.Trim(),
+                    Platform = request.Platform.Trim()
+                },
+                cancellationToken: cancellationToken));
+    }
+
     // Upload build and mandatory Release Notes attachment to Azure Blob Storage
     public async Task UploadBuildAsync(
         int platformId,

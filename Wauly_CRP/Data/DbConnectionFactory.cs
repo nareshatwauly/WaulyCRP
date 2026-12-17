@@ -11,8 +11,8 @@ public class DbConnectionFactory
         _dataSource = dataSource;
     }
 
-    public async Task<NpgsqlConnection> CreateConnectionAsync()
+    public async Task<NpgsqlConnection> CreateConnectionAsync(CancellationToken cancellationToken = default)
     {
-        return await _dataSource.OpenConnectionAsync();
+        return await _dataSource.OpenConnectionAsync(cancellationToken);
     }
 }

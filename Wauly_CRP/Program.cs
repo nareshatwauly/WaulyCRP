@@ -317,10 +317,10 @@ app.MapPost(
 
 // Get latest release ID by Version and Platform (ordered by uploaded_at DESC), protected by JWT
 app.MapPost(
-    "/api/telemetry/get-release-id",
+    "/api/crp/get-release-id",
     async Task<IResult> (
         GetReleaseIdRequest? request,
-        CrashTelemetryService service,
+        ReleaseBuildService service,
         CancellationToken cancellationToken) =>
     {
         if (request is null)
@@ -722,4 +722,4 @@ public sealed record TelemetryTokenRequest(string Email, string Password);
 public sealed record GetReleaseIdRequest(string Version,string Platform);
 
 // [GetReleaseID] Response DTO
-public sealed record GetReleaseIdResponse(int ReleaseId,string Version,string Platform,DateTime UploadedAt);
+public sealed record GetReleaseIdResponse(int ReleaseId,string Version,string Platform,DateTime UploadedAt,string ReleaseType);
